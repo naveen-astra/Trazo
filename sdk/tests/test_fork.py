@@ -3,13 +3,21 @@ The rule under test throughout: nothing real happens that was not allowed."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from typing import Any
 
+import httpx
 import pytest
-from replay_harness import forked, record, seq_of
+from replay_harness import bundle_of, forked, record, seq_of
 
-from trazo import trace_llm, trace_memory_read, trace_memory_write, trace_tool
+from trazo import (
+    replay,
+    trace_llm,
+    trace_memory_read,
+    trace_memory_write,
+    trace_tool,
+)
 from trazo.core.context import run_scope
 from trazo.core.fork import ForkNotReachedError
 from trazo.core.replay_report import ReplayDivergence
@@ -335,3 +343,54 @@ def test_fork__does_not_answer_from_memory_it_has_changed() -> None:
     )
 
     assert report.output == [["nothing"], ["nothing", "fact 2"]]
+
+
+def test_save_fork__redacts_what_a_recording_would(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Including a value that is only sensitive by the name of its field."""
+    monkeypatch.setenv("TRAZO_REDACT_KEYS", "ssn")
+
+    @trace_tool(name="lookup")
+    def lookup(who: str) -> dict[str, str]:
+        return {"ssn": "recorded-ssn"}
+
+    @trace_tool(name="send")
+    def send(person: dict[str, str]) -> dict[str, str]:
+        return {"password": "live-password"}
+
+    def run(_given: Any = None) -> dict[str, str]:
+        with run_scope("proj"):
+            return send(lookup("ann"))
+
+    _result, recorded = record(run)
+    report = forked(
+        recorded, "x", run, at=0, result={"ssn": "new-ssn"}, live_tools=["send"]
+    )
+    sent: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request.content.decode())
+        return httpx.Response(201, json={"fork_id": "fork_1"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    session = replay.Session(bundle_of(recorded, "x"))
+    assert session.save_fork(report, client=client) == "fork_1"
+
+    assert report.new_value == {"ssn": "new-ssn"}
+    for secret in ("recorded-ssn", "new-ssn", "live-password"):
+        assert secret not in sent[0]
+
+
+def test_to_dict__is_json_whatever_the_agent_returns(
+    events: list[dict[str, Any]],
+) -> None:
+    shop = _Shop()
+
+    def run(given: Any) -> Any:
+        return {"outcome": shop.run(given), "handle": object()}
+
+    report = forked(events, "x", run, at=0, result="in stock")
+    output = json.loads(json.dumps(report.to_dict()))["output"]
+    assert output["outcome"] == "did buy"
+    assert "$unrepresentable" in output["handle"]

@@ -18,6 +18,7 @@ from trazo_server.store.rows import (
     AppendedEvent,
     DetectionRow,
     EventRow,
+    ForkRow,
     PolicyDecisionRow,
     ReplayReportRow,
     RunRow,
@@ -245,4 +246,16 @@ class TraceStore(Protocol):
     async def get_replay_report(self, run_id: str) -> ReplayReportRow | None:
         """The most recently submitted ``trazo verify`` report for a
         run, or None if it has never been verified."""
+        ...
+
+    async def insert_fork(self, fork: ForkRow) -> None:
+        """Store one fork of a run."""
+        ...
+
+    async def list_forks(self, run_id: str, *, limit: int) -> list[ForkRow]:
+        """A run's forks, newest first."""
+        ...
+
+    async def get_fork(self, fork_id: str) -> ForkRow | None:
+        """One fork, or None if there is none with this id."""
         ...

@@ -29,7 +29,6 @@ from trazo import replay as replay_module
 from trazo.core.bundle_loader import BundleFetchError
 from trazo.core.fork import (
     DEFAULT_MAX_LIVE_CALLS,
-    ForkCall,
     ForkNotReachedError,
     ForkReport,
     call_name,
@@ -323,6 +322,21 @@ def add_fork_arguments(parser: argparse.ArgumentParser) -> None:
         default=DEFAULT_MAX_LIVE_CALLS,
         help="fork: stop after this many real calls (default %(default)s)",
     )
+    parser.add_argument(
+        "--save",
+        action="store_true",
+        help="fork: store the result with the run, to see it in Replay Studio",
+    )
+
+
+def check_fork_arguments(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> None:
+    """Exit with a usage error on options that say nothing together."""
+    if (args.at is None) != (args.result is None):
+        parser.error("--at and --result go together")
+    if args.save and args.at is None:
+        parser.error("--save needs --at and --result")
 
 
 def fork_options(args: argparse.Namespace) -> dict[str, Any]:
@@ -333,47 +347,7 @@ def fork_options(args: argparse.Namespace) -> dict[str, Any]:
         "live_tools": args.live_tool,
         "live_memory": args.live_memory,
         "max_live_calls": args.max_live_calls,
-    }
-
-
-def _call_summary(call: ForkCall) -> dict[str, Any]:
-    return {
-        "kind": call.kind,
-        "name": call.name,
-        "source": call.source,
-        "recorded_seq": call.recorded_seq,
-        "inputs": call.inputs,
-        "result": call.result,
-        "error": call.error,
-    }
-
-
-def _fork_summary(report: ForkReport) -> dict[str, Any]:
-    return {
-        "status": report.status,
-        "forked_at": {
-            "seq": report.at.seq,
-            "kind": report.at.kind,
-            "name": call_name(report.at.kind, report.at.payload),
-            "recorded": report.recorded_value,
-            "changed_to": report.new_value,
-        },
-        "calls": [_call_summary(call) for call in report.calls],
-        "dropped": [
-            {
-                "seq": event.seq,
-                "kind": event.kind,
-                "name": call_name(event.kind, event.payload),
-            }
-            for event in report.dropped
-        ],
-        "live_calls": len(report.live_calls),
-        "cost_usd": report.cost_usd,
-        "stopped": str(report.stopped) if report.stopped else None,
-        "error": f"{type(report.error).__name__}: {report.error}"
-        if report.error
-        else None,
-        "output": report.output,
+        "save": args.save,
     }
 
 
@@ -398,7 +372,8 @@ def _print_changed_call(call: dict[str, Any], *, out: TextIO) -> None:
         print(f"           -> {_preview(call['result'][field])}", file=out)
 
 
-def _print_fork(summary: dict[str, Any], *, run_id: str, out: TextIO) -> None:
+def _print_fork(report: ForkReport, *, run_id: str, out: TextIO) -> None:
+    summary = report.to_dict()
     at = summary["forked_at"]
     print(
         f"run {run_id}, forked at seq {at['seq']} ({at['kind']} {at['name']})", file=out
@@ -432,7 +407,7 @@ def _print_fork(summary: dict[str, Any], *, run_id: str, out: TextIO) -> None:
         if summary[key]:
             print(f"  {summary[key]}", file=out)
     if summary["status"] == "finished":
-        print(f"  output: {_preview(summary['output'])}", file=out)
+        print(f"  output: {_preview(report.output)}", file=out)
 
 
 def run_fork(
@@ -448,11 +423,13 @@ def run_fork(
     cache_dir: Path = _DEFAULT_CACHE_DIR,
     out: TextIO = sys.stdout,
     as_json: bool = False,
+    save: bool = False,
+    save_client: httpx.Client | None = None,
 ) -> int:
     """Fork ``run_id`` at the call recorded at seq ``at``. Without ``at``,
-    list the calls it could be forked at. Returns 0 if the fork ran to an end
-    or stopped at a call it may not make, and 1 if it could not be made or the
-    agent failed."""
+    list the calls it could be forked at. ``save`` stores the result with the
+    run. Returns 0 if the fork ran to an end or stopped at a call it may not
+    make, and 1 if it could not be made or saved, or the agent failed."""
     try:
         session = replay_module.load(
             run_id, endpoint=endpoint, api_key=api_key, cache_dir=cache_dir
@@ -493,9 +470,24 @@ def run_fork(
         )
         return 1
 
-    summary = _fork_summary(report)
+    # The result is shown whether or not it can be saved: its real calls have
+    # been made and paid for.
+    fork_id: str | None = None
+    if save:
+        try:
+            fork_id = session.save_fork(report, client=save_client)
+        except (httpx.HTTPError, ValueError) as exc:
+            print(f"trazo fork: could not save the fork: {exc}", file=sys.stderr)
+
     if as_json:
+        summary = report.to_dict()
+        if save:
+            summary["fork_id"] = fork_id
         print(json_module.dumps(summary, indent=2, default=str), file=out)
     else:
-        _print_fork(summary, run_id=run_id, out=out)
+        _print_fork(report, run_id=run_id, out=out)
+        if fork_id is not None:
+            print(f"saved as {fork_id}; see the run in Replay Studio", file=out)
+    if save and fork_id is None:
+        return 1
     return _FORK_EXIT_CODES[report.status]

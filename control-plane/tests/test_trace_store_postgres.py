@@ -26,6 +26,7 @@ from trazo_server.store.rows import (
     AppendedEvent,
     DetectionRow,
     EventRow,
+    ForkRow,
     PolicyDecisionRow,
     ReplayReportRow,
     RunRow,
@@ -626,3 +627,28 @@ async def test_postgres_store__project_events_follow_storage_order(
         project_id, after_ingest_seq=0, exclude_ingest_seqs=frozenset({first})
     )
     assert [r.event_id for r in excluded] == [early_clock.event_id]
+
+
+async def test_postgres_store__keeps_every_fork_newest_first(
+    engine: AsyncEngine, ids: tuple[str, str]
+) -> None:
+    project_id, run_id = ids
+    store = PostgresTraceStore(engine)
+    await store.ensure_project(project_id, f"test-{project_id}")
+    await store.upsert_run(_run_row(project_id, run_id))
+    rows = [
+        ForkRow(
+            fork_id=f"fork_{n}_{run_id}",
+            run_id=run_id,
+            created_at=_NOW,
+            report={"status": "finished", "output": {"n": n, "text": "caf\u00e9"}},
+        )
+        for n in range(3)
+    ]
+    for row in rows:
+        await store.insert_fork(row)
+
+    assert await store.list_forks(run_id, limit=2) == [rows[2], rows[1]]
+    assert await store.get_fork(rows[0].fork_id) == rows[0]
+    assert await store.get_fork("fork_none") is None
+    assert await store.list_forks("run_none", limit=2) == []

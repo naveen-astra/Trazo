@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from trazo.cli.doctor import run_doctor
 from trazo.cli.replay import (
     add_fork_arguments,
+    check_fork_arguments,
     fork_options,
     run_fork,
     run_replay,
@@ -110,8 +111,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
 
     if args.command == "fork":
-        if (args.at is None) != (args.result is None):
-            parser.error("--at and --result go together")
+        check_fork_arguments(parser, args)
         return run_fork(
             args.run_id,
             endpoint=args.endpoint,

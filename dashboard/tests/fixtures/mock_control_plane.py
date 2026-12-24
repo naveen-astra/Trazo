@@ -175,6 +175,88 @@ RUN = {
     "totals": EVENTS[-1]["payload"]["totals"],
 }
 
+# What `trazo fork --at 5 --result "no results" --save` stores for that run.
+FORK_ID = "fork_01SMOKE000000000000000000"
+FORK = {
+    "fork_id": FORK_ID,
+    "run_id": RUN_ID,
+    "created_at": "2026-07-24T12:05:00Z",
+    "status": "stopped",
+    "forked_at": {
+        "seq": 5,
+        "kind": "tool.call",
+        "name": "web_search",
+        "recorded": "results for trazo",
+        "changed_to": "no results",
+    },
+    "calls": [
+        {
+            "kind": "llm.call",
+            "name": "fake-model-v1",
+            "source": "recorded",
+            "recorded_seq": 2,
+            "inputs": {"messages_in": [{"content": "find me something"}]},
+            "result": {"response": {"content": "I will search for that."}},
+            "error": None,
+        },
+        {
+            "kind": "tool.call",
+            "name": "web_search",
+            "source": "changed",
+            "recorded_seq": 5,
+            "inputs": {"args": {"query": "trazo"}},
+            "result": {"result": "no results"},
+            "error": None,
+        },
+        {
+            "kind": "llm.call",
+            "name": "fake-model-v1",
+            "source": "live",
+            "recorded_seq": None,
+            "inputs": {"messages_in": [{"content": "no results"}]},
+            "result": {"response": {"content": "I will ask a person instead."}},
+            "error": None,
+        },
+        {
+            "kind": "tool.call",
+            "name": "send_email",
+            "source": "blocked",
+            "recorded_seq": None,
+            "inputs": {"args": {"to": "support"}},
+            "result": None,
+            "error": None,
+        },
+    ],
+    "dropped": [],
+    "live_calls": 1,
+    "cost_usd": 0.0002,
+    "stopped": "fork stopped at tool.call 'send_email': not allowed to run",
+    "error": None,
+    "output": None,
+}
+FORK_SUMMARY = {
+    key: FORK[key]
+    for key in (
+        "fork_id",
+        "run_id",
+        "created_at",
+        "status",
+        "forked_at",
+        "live_calls",
+        "cost_usd",
+    )
+}
+
+REPLAY_BUNDLE = [
+    {
+        **RUN,
+        "schema": "trazo.replay-bundle.v1",
+        "event_count": len(EVENTS),
+        "blob_manifest": [],
+    },
+    *EVENTS,
+]
+
 # Rollups for the catalog/Overview surfaces, derived by hand from the one
 # canned run above so the fixture stays internally consistent: one project,
 # one tool call, one agent, one run, zero failures.
@@ -282,6 +364,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
+    def _send_ndjson(self, lines: list[dict[str, object]]) -> None:
+        payload = "".join(json.dumps(line) + "\n" for line in lines).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
@@ -312,6 +402,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"detections": [], "next_cursor": None})
         elif path == f"/v1/runs/{RUN_ID}/policy-decisions":
             self._send_json({"decisions": [], "next_cursor": None})
+        elif path == f"/v1/runs/{RUN_ID}/replay-bundle":
+            self._send_ndjson(REPLAY_BUNDLE)
+        elif path == f"/v1/runs/{RUN_ID}/forks":
+            self._send_json({"forks": [FORK_SUMMARY]})
+        elif path == f"/v1/forks/{FORK_ID}":
+            self._send_json(FORK)
         elif path == "/v1/projects":
             self._send_json({"projects": [PROJECT_ROLLUP]})
         elif path == "/v1/stats":

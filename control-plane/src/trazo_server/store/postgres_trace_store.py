@@ -14,6 +14,7 @@ from trazo_server.project_id import derive_project_id
 from trazo_server.store.models import (
     detections,
     events,
+    forks,
     policy_decisions,
     projects,
     replay_reports,
@@ -23,6 +24,7 @@ from trazo_server.store.rows import (
     AppendedEvent,
     DetectionRow,
     EventRow,
+    ForkRow,
     PolicyDecisionRow,
     ReplayReportRow,
     RunRow,
@@ -490,6 +492,33 @@ class PostgresTraceStore:
             row = result.mappings().one_or_none()
         return None if row is None else _replay_report_row_from_mapping(row)
 
+    async def insert_fork(self, fork: ForkRow) -> None:
+        stmt = sa.insert(forks).values(
+            fork_id=fork.fork_id,
+            run_id=fork.run_id,
+            created_at=fork.created_at,
+            report=fork.report,
+        )
+        async with self._engine.begin() as conn:
+            await conn.execute(stmt)
+
+    async def list_forks(self, run_id: str, *, limit: int) -> list[ForkRow]:
+        stmt = (
+            sa.select(forks)
+            .where(forks.c.run_id == run_id)
+            .order_by(forks.c.fork_id.desc())
+            .limit(limit)
+        )
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(stmt)).mappings().all()
+        return [_fork_row_from_mapping(row) for row in rows]
+
+    async def get_fork(self, fork_id: str) -> ForkRow | None:
+        stmt = sa.select(forks).where(forks.c.fork_id == fork_id)
+        async with self._engine.connect() as conn:
+            row = (await conn.execute(stmt)).mappings().one_or_none()
+        return None if row is None else _fork_row_from_mapping(row)
+
 
 def _run_row_from_mapping(row: sa.RowMapping) -> RunRow:
     return RunRow(
@@ -558,4 +587,13 @@ def _replay_report_row_from_mapping(row: sa.RowMapping) -> ReplayReportRow:
         divergences=row["divergences"],
         replay_overhead=row["replay_overhead"],
         verified_at=row["verified_at"],
+    )
+
+
+def _fork_row_from_mapping(row: sa.RowMapping) -> ForkRow:
+    return ForkRow(
+        fork_id=row["fork_id"],
+        run_id=row["run_id"],
+        created_at=row["created_at"],
+        report=row["report"],
     )

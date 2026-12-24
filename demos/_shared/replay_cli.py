@@ -3,7 +3,7 @@
     replay_entrypoint.py <run_id> [--mode verify|strict|lenient] [--step N]
         [--endpoint http://localhost:8420] [--json]
     replay_entrypoint.py <run_id> --mode fork [--at SEQ --result VALUE]
-        [--live-tool NAME] [--live-memory]
+        [--live-tool NAME] [--live-memory] [--save]
 
 ``verify`` (the default) is ``trazo verify``: a lenient re-drive that
 reports boundary fidelity, state fidelity and every divergence, and
@@ -26,13 +26,20 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
 from collections.abc import Callable
 
-from live_llm import TRACE_MODEL_ENV, TRACE_PROVIDER_ENV
+from live_llm import (
+    FIXTURE_MODEL,
+    TRACE_MODEL_ENV,
+    TRACE_PROVIDER_ENV,
+    configured_model,
+)
 
 from trazo import replay
 from trazo.cli.replay import (
     add_fork_arguments,
+    check_fork_arguments,
     fork_options,
     run_fork,
     run_replay,
@@ -75,6 +82,16 @@ def adopt_recorded_labels(
     return labels
 
 
+def misnamed_model() -> tuple[str, str] | None:
+    """(the model this process's calls are labelled with, the one that will
+    answer them), or ``None`` if they agree. Only a fork makes calls, so only
+    there does a borrowed label name a model that never spoke."""
+    label = os.environ.get(TRACE_MODEL_ENV, FIXTURE_MODEL)
+    live = os.environ.get("TRAZO_DEMO_LIVE") == "1"
+    answering = configured_model() if live else FIXTURE_MODEL
+    return None if label == answering else (label, answering)
+
+
 def main(*, description: str | None, register: Callable[[], None]) -> int:
     """Parse the shared arguments, adopt the run's labels, then call
     ``register`` -- which imports the demo and registers its
@@ -105,8 +122,7 @@ def main(*, description: str | None, register: Callable[[], None]) -> int:
     args = parser.parse_args()
     if args.step is not None and args.mode not in ("strict", "lenient"):
         parser.error("--step needs --mode strict or --mode lenient")
-    if (args.at is None) != (args.result is None):
-        parser.error("--at and --result go together")
+    check_fork_arguments(parser, args)
     if args.at is not None and args.mode != "fork":
         parser.error("--at needs --mode fork")
 
@@ -119,6 +135,17 @@ def main(*, description: str | None, register: Callable[[], None]) -> int:
             args.run_id, endpoint=args.endpoint, api_key=api_key, as_json=args.as_json
         )
     if args.mode == "fork":
+        misnamed = misnamed_model() if args.at is not None else None
+        if misnamed is not None:
+            label, answering = misnamed
+            problem = (
+                f"this run was recorded with {label}, but {answering} would answer "
+                f"the fork's new model calls and they would be labelled {label}. For "
+                f"real answers set TRAZO_DEMO_LIVE=1 and TRAZO_DEMO_LLM_MODEL={label}"
+            )
+            if args.save:
+                parser.error(f"not saving a mislabelled fork: {problem}")
+            print(f"note: {problem}", file=sys.stderr)
         return run_fork(
             args.run_id,
             endpoint=args.endpoint,

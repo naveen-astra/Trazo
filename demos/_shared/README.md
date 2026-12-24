@@ -64,7 +64,9 @@ on from there. The model calls that follow run on the fixtures by default,
 which know nothing of the change. For a real answer, fork a run that was
 recorded with `--live`, and set `TRAZO_DEMO_LIVE=1` and the two variables
 above. Set `TRAZO_DEMO_CASSETTE` too, or the new completions are saved to
-the demo's own cassette.
+the demo's own cassette. `--save` is refused when the model that would answer
+is not the one the run was recorded with, since the saved fork would name the
+wrong one.
 
 Verified on 2026-10-25 against Ollama 0.40 serving Qwen2.5 3B on a 6 GB
 laptop GPU, both replayed at 100% boundary and state fidelity with no

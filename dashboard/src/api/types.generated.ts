@@ -458,6 +458,50 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/runs/{run_id}/forks": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Forks
+     * @description This run's saved forks, newest first, without their calls.
+     */
+    get: operations["list_forks_v1_runs__run_id__forks_get"];
+    put?: never;
+    /**
+     * Save Fork
+     * @description Store a fork of this run, for the dashboard's Replay Studio.
+     */
+    post: operations["save_fork_v1_runs__run_id__forks_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/forks/{fork_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Fork
+     * @description One saved fork, in full.
+     */
+    get: operations["get_fork_v1_forks__fork_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/live/runs/{run_id}": {
     parameters: {
       query?: never;
@@ -620,11 +664,11 @@ export interface components {
       /** Reason */
       reason: string;
       /** Expected Seq */
-      expected_seq: number;
+      expected_seq?: number | null;
       /** Expected Event Id */
-      expected_event_id: string;
+      expected_event_id?: string | null;
       /** Expected Fingerprint */
-      expected_fingerprint: string;
+      expected_fingerprint?: string | null;
       /** Live Fingerprint */
       live_fingerprint: string;
     };
@@ -635,13 +679,22 @@ export interface components {
       /** Reason */
       reason: string;
       /** Expected Seq */
-      expected_seq: number;
+      expected_seq?: number | null;
       /** Expected Event Id */
-      expected_event_id: string;
+      expected_event_id?: string | null;
       /** Expected Fingerprint */
-      expected_fingerprint: string;
+      expected_fingerprint?: string | null;
       /** Live Fingerprint */
       live_fingerprint: string;
+    };
+    /** DroppedCall */
+    DroppedCall: {
+      /** Seq */
+      seq: number;
+      /** Kind */
+      kind: string;
+      /** Name */
+      name: string;
     };
     /** EventOut */
     EventOut: {
@@ -681,6 +734,124 @@ export interface components {
       events: components["schemas"]["EventOut"][];
       /** Next Cursor */
       next_cursor: string | null;
+    };
+    /** ForkCall */
+    ForkCall: {
+      /** Kind */
+      kind: string;
+      /** Name */
+      name: string;
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: "recorded" | "changed" | "live" | "denied" | "blocked";
+      /** Recorded Seq */
+      recorded_seq?: number | null;
+      /** Inputs */
+      inputs?: {
+        [key: string]: unknown;
+      };
+      /** Result */
+      result?: {
+        [key: string]: unknown;
+      } | null;
+      /** Error */
+      error?: string | null;
+    };
+    /** ForkCreated */
+    ForkCreated: {
+      /** Fork Id */
+      fork_id: string;
+    };
+    /** ForkOut */
+    ForkOut: {
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "finished" | "stopped" | "error";
+      forked_at: components["schemas"]["ForkPoint"];
+      /** Calls */
+      calls: components["schemas"]["ForkCall"][];
+      /** Dropped */
+      dropped: components["schemas"]["DroppedCall"][];
+      /** Live Calls */
+      live_calls: number;
+      /** Cost Usd */
+      cost_usd: number;
+      /** Stopped */
+      stopped?: string | null;
+      /** Error */
+      error?: string | null;
+      /** Output */
+      output?: unknown;
+      /** Fork Id */
+      fork_id: string;
+      /** Run Id */
+      run_id: string;
+      /** Created At */
+      created_at: string;
+    };
+    /** ForkPoint */
+    ForkPoint: {
+      /** Seq */
+      seq: number;
+      /** Kind */
+      kind: string;
+      /** Name */
+      name: string;
+      /** Recorded */
+      recorded?: unknown;
+      /** Changed To */
+      changed_to?: unknown;
+    };
+    /**
+     * ForkReport
+     * @description The SDK's `ForkReport.to_dict()` (`sdk/src/trazo/core/fork.py`).
+     */
+    ForkReport: {
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "finished" | "stopped" | "error";
+      forked_at: components["schemas"]["ForkPoint"];
+      /** Calls */
+      calls: components["schemas"]["ForkCall"][];
+      /** Dropped */
+      dropped: components["schemas"]["DroppedCall"][];
+      /** Live Calls */
+      live_calls: number;
+      /** Cost Usd */
+      cost_usd: number;
+      /** Stopped */
+      stopped?: string | null;
+      /** Error */
+      error?: string | null;
+      /** Output */
+      output?: unknown;
+    };
+    /** ForkSummary */
+    ForkSummary: {
+      /** Fork Id */
+      fork_id: string;
+      /** Run Id */
+      run_id: string;
+      /** Created At */
+      created_at: string;
+      /** Status */
+      status: string;
+      forked_at: components["schemas"]["ForkPoint"];
+      /** Live Calls */
+      live_calls: number;
+      /** Cost Usd */
+      cost_usd: number;
+    };
+    /** ForksPage */
+    ForksPage: {
+      /** Forks */
+      forks: components["schemas"]["ForkSummary"][];
     };
     /** HTTPValidationError */
     HTTPValidationError: {
@@ -1777,6 +1948,109 @@ export interface operations {
         };
         content: {
           "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_forks_v1_runs__run_id__forks_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        authorization?: string | null;
+      };
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ForksPage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  save_fork_v1_runs__run_id__forks_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        authorization?: string | null;
+      };
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ForkReport"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ForkCreated"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_fork_v1_forks__fork_id__get: {
+    parameters: {
+      query?: never;
+      header?: {
+        authorization?: string | null;
+      };
+      path: {
+        fork_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ForkOut"];
         };
       };
       /** @description Validation Error */

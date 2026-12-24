@@ -7,9 +7,9 @@
 export interface DivergenceDetail {
   kind: string;
   reason: string;
-  expected_seq: number | null;
-  expected_event_id: string | null;
-  expected_fingerprint: string | null;
+  expected_seq?: number | null;
+  expected_event_id?: string | null;
+  expected_fingerprint?: string | null;
   live_fingerprint: string;
 }
 

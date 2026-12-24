@@ -1345,6 +1345,182 @@
         }
       }
     },
+    "/v1/runs/{run_id}/forks": {
+      "post": {
+        "summary": "Save Fork",
+        "description": "Store a fork of this run, for the dashboard's Replay Studio.",
+        "operationId": "save_fork_v1_runs__run_id__forks_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForkReport"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForkCreated"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "List Forks",
+        "description": "This run's saved forks, newest first, without their calls.",
+        "operationId": "list_forks_v1_runs__run_id__forks_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForksPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/forks/{fork_id}": {
+      "get": {
+        "summary": "Get Fork",
+        "description": "One saved fork, in full.",
+        "operationId": "get_fork_v1_forks__fork_id__get",
+        "parameters": [
+          {
+            "name": "fork_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Fork Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForkOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/live/runs/{run_id}": {
       "get": {
         "summary": "Live Run",
@@ -1738,15 +1914,36 @@
             "title": "Reason"
           },
           "expected_seq": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Expected Seq"
           },
           "expected_event_id": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Expected Event Id"
           },
           "expected_fingerprint": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Expected Fingerprint"
           },
           "live_fingerprint": {
@@ -1758,9 +1955,6 @@
         "required": [
           "kind",
           "reason",
-          "expected_seq",
-          "expected_event_id",
-          "expected_fingerprint",
           "live_fingerprint"
         ],
         "title": "DivergenceIn"
@@ -1776,15 +1970,36 @@
             "title": "Reason"
           },
           "expected_seq": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Expected Seq"
           },
           "expected_event_id": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Expected Event Id"
           },
           "expected_fingerprint": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Expected Fingerprint"
           },
           "live_fingerprint": {
@@ -1796,12 +2011,32 @@
         "required": [
           "kind",
           "reason",
-          "expected_seq",
-          "expected_event_id",
-          "expected_fingerprint",
           "live_fingerprint"
         ],
         "title": "DivergenceOut"
+      },
+      "DroppedCall": {
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "title": "Seq"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seq",
+          "kind",
+          "name"
+        ],
+        "title": "DroppedCall"
       },
       "EventOut": {
         "properties": {
@@ -1919,6 +2154,337 @@
           "next_cursor"
         ],
         "title": "EventsPage"
+      },
+      "ForkCall": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "recorded",
+              "changed",
+              "live",
+              "denied",
+              "blocked"
+            ],
+            "title": "Source"
+          },
+          "recorded_seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded Seq"
+          },
+          "inputs": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Inputs"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "name",
+          "source"
+        ],
+        "title": "ForkCall"
+      },
+      "ForkCreated": {
+        "properties": {
+          "fork_id": {
+            "type": "string",
+            "title": "Fork Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fork_id"
+        ],
+        "title": "ForkCreated"
+      },
+      "ForkOut": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "finished",
+              "stopped",
+              "error"
+            ],
+            "title": "Status"
+          },
+          "forked_at": {
+            "$ref": "#/components/schemas/ForkPoint"
+          },
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/ForkCall"
+            },
+            "type": "array",
+            "title": "Calls"
+          },
+          "dropped": {
+            "items": {
+              "$ref": "#/components/schemas/DroppedCall"
+            },
+            "type": "array",
+            "title": "Dropped"
+          },
+          "live_calls": {
+            "type": "integer",
+            "title": "Live Calls"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd"
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stopped"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "output": {
+            "title": "Output"
+          },
+          "fork_id": {
+            "type": "string",
+            "title": "Fork Id"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "forked_at",
+          "calls",
+          "dropped",
+          "live_calls",
+          "cost_usd",
+          "fork_id",
+          "run_id",
+          "created_at"
+        ],
+        "title": "ForkOut"
+      },
+      "ForkPoint": {
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "title": "Seq"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "recorded": {
+            "title": "Recorded"
+          },
+          "changed_to": {
+            "title": "Changed To"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seq",
+          "kind",
+          "name"
+        ],
+        "title": "ForkPoint"
+      },
+      "ForkReport": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "finished",
+              "stopped",
+              "error"
+            ],
+            "title": "Status"
+          },
+          "forked_at": {
+            "$ref": "#/components/schemas/ForkPoint"
+          },
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/ForkCall"
+            },
+            "type": "array",
+            "title": "Calls"
+          },
+          "dropped": {
+            "items": {
+              "$ref": "#/components/schemas/DroppedCall"
+            },
+            "type": "array",
+            "title": "Dropped"
+          },
+          "live_calls": {
+            "type": "integer",
+            "title": "Live Calls"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd"
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stopped"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "output": {
+            "title": "Output"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "forked_at",
+          "calls",
+          "dropped",
+          "live_calls",
+          "cost_usd"
+        ],
+        "title": "ForkReport",
+        "description": "The SDK's `ForkReport.to_dict()` (`sdk/src/trazo/core/fork.py`)."
+      },
+      "ForkSummary": {
+        "properties": {
+          "fork_id": {
+            "type": "string",
+            "title": "Fork Id"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "forked_at": {
+            "$ref": "#/components/schemas/ForkPoint"
+          },
+          "live_calls": {
+            "type": "integer",
+            "title": "Live Calls"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fork_id",
+          "run_id",
+          "created_at",
+          "status",
+          "forked_at",
+          "live_calls",
+          "cost_usd"
+        ],
+        "title": "ForkSummary"
+      },
+      "ForksPage": {
+        "properties": {
+          "forks": {
+            "items": {
+              "$ref": "#/components/schemas/ForkSummary"
+            },
+            "type": "array",
+            "title": "Forks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "forks"
+        ],
+        "title": "ForksPage"
       },
       "HTTPValidationError": {
         "properties": {

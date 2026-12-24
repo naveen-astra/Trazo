@@ -28,6 +28,8 @@ import os
 import httpx
 
 DEFAULT_MODEL = "gpt-4o-mini"
+# What a scripted reply is labelled with, in place of a model.
+FIXTURE_MODEL = "fixture-v1"
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 # Generous: a local model's first request includes loading it onto the GPU.
 _TIMEOUT_SECONDS = 120.0
@@ -71,7 +73,7 @@ def trace_labels(*, live: bool) -> tuple[str, str]:
         return provider, model
     if live:
         return configured_provider(), configured_model()
-    return "fixture", "fixture-v1"
+    return "fixture", FIXTURE_MODEL
 
 
 class LiveLLMError(Exception):

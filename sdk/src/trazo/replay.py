@@ -14,6 +14,7 @@
 
     fork = session.fork(at=7, result="sold out")  # what if call 7 had failed?
     fork.output, fork.live_calls, fork.stopped
+    session.save_fork(fork)  # optional: show it in Replay Studio
 
 ``run_to()`` re-invokes whatever callable was registered via
 ``@trazo.replay.entrypoint`` — trazo.replay only swaps the process
@@ -33,6 +34,8 @@ from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from trazo.core.bundle_loader import fetch_blob
 from trazo.core.bundle_loader import load_bundle as _load_bundle
 from trazo.core.context import SdkConfig, config_scope
@@ -43,6 +46,7 @@ from trazo.core.fork import (
     ForkSubstituter,
 )
 from trazo.core.recorder import Recorder, RecorderMode
+from trazo.core.redactor import Redactor
 from trazo.core.replay_bundle import RecordedEvent, ReplayBundle
 from trazo.core.replay_report import ReplayDivergence, ReplayReport
 from trazo.core.runtime import replay_recorder_scope
@@ -52,6 +56,7 @@ from trazo.errors import TrazoError
 
 _DEFAULT_ENDPOINT = "http://localhost:8420"
 _DEFAULT_CACHE_DIR = Path(".trazo/cache")
+_SAVE_TIMEOUT_SECONDS = 10.0
 
 _entrypoints: dict[str, Callable[[Any], Any]] = {}
 
@@ -301,7 +306,8 @@ class Session:
         otherwise the fork stops at the first such call and says so in
         ``report.stopped``. ``max_live_calls`` bounds a run the change sends
         round in circles. Nothing is stored: the recorded run is left as it
-        was and the fork exists only in the returned report.
+        was and the fork exists only in the returned report, unless that is
+        given to ``save_fork()``.
 
         Raises ``ReplayDivergence`` if the run no longer matches its recording
         before the forked call, and ``ForkNotReachedError`` if it never makes
@@ -351,6 +357,27 @@ class Session:
             stopped=substituter.stopped,
             error=error,
         )
+
+    def save_fork(
+        self, report: ForkReport, *, client: httpx.Client | None = None
+    ) -> str:
+        """Store ``report`` with its run on the control plane, where Replay
+        Studio shows it, and return its id. The keys a recording redacts are
+        redacted here too. Raises ``httpx.HTTPError`` if it cannot be stored."""
+        body = report.to_dict(redact=Redactor.from_env().redact)
+        headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
+        http_client = client or httpx.Client(timeout=_SAVE_TIMEOUT_SECONDS)
+        try:
+            response = http_client.post(
+                f"{self._endpoint}/v1/runs/{self.bundle.run_id}/forks",
+                json=body,
+                headers=headers,
+            )
+            response.raise_for_status()
+            return str(response.json()["fork_id"])
+        finally:
+            if client is None:
+                http_client.close()
 
     def _drive(self, substituter: Substituter) -> Any:
         """Run the registered entrypoint with every call routed through

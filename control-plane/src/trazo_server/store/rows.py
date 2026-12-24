@@ -109,3 +109,15 @@ class ReplayReportRow:
     divergences: list[dict[str, Any]]
     replay_overhead: float | None
     verified_at: datetime
+
+
+@dataclass(frozen=True)
+class ForkRow:
+    """One row of ``forks``: a run re-driven with one result changed, as the
+    SDK reported it. ``fork_id`` is a ULID minted here, so it orders a run's
+    forks by when they were saved."""
+
+    fork_id: str
+    run_id: str
+    created_at: datetime
+    report: dict[str, Any]

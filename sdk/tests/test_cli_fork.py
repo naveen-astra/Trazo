@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from replay_harness import record
 
@@ -178,3 +179,56 @@ def test_main__fork_passes_its_options_on(monkeypatch: pytest.MonkeyPatch) -> No
 def test_main__fork_needs_seq_and_result_together(arguments: list[str]) -> None:
     with pytest.raises(SystemExit):
         main(["fork", "run_1", *arguments])
+
+
+def _control_plane(received: list[httpx.Request], *, status: int = 201) -> httpx.Client:
+    def handler(request: httpx.Request) -> httpx.Response:
+        received.append(request)
+        return httpx.Response(status, json={"fork_id": "fork_1"})
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_run_fork__saves_nothing_unasked(cache: Path) -> None:
+    replay.entrypoint(_run)
+    received: list[httpx.Request] = []
+    _fork(cache, at=0, result="sold out", save_client=_control_plane(received))
+    assert received == []
+
+
+def test_run_fork__saves_what_it_reports(cache: Path) -> None:
+    replay.entrypoint(_run)
+    received: list[httpx.Request] = []
+    code, text = _fork(
+        cache,
+        at=0,
+        result="sold out",
+        as_json=True,
+        save=True,
+        api_key="key",
+        save_client=_control_plane(received),
+    )
+    printed = json.loads(text)
+    assert code == 0
+    assert printed.pop("fork_id") == "fork_1"
+    (request,) = received
+    assert request.url.path == "/v1/runs/run_1/forks"
+    assert request.headers["Authorization"] == "Bearer key"
+    assert json.loads(request.content) == printed
+
+
+def test_run_fork__still_reports_a_fork_it_could_not_save(
+    cache: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    replay.entrypoint(_run)
+    client = _control_plane([], status=503)
+    code, text = _fork(cache, at=0, result="sold out", save=True, save_client=client)
+    assert code == 1
+    assert "stopped: 1 real calls" in text
+    assert "saved as" not in text
+    assert "could not save the fork" in capsys.readouterr().err
+
+
+def test_main__fork_cannot_save_a_list_of_calls() -> None:
+    with pytest.raises(SystemExit):
+        main(["fork", "run_1", "--save"])

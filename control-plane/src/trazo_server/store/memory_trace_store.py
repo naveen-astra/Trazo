@@ -16,6 +16,7 @@ from trazo_server.store.rows import (
     AppendedEvent,
     DetectionRow,
     EventRow,
+    ForkRow,
     PolicyDecisionRow,
     ReplayReportRow,
     RunRow,
@@ -37,6 +38,7 @@ class InMemoryTraceStore:
         self._detections: dict[str, DetectionRow] = {}
         self._policy_decisions: dict[str, PolicyDecisionRow] = {}
         self._replay_reports: dict[str, ReplayReportRow] = {}
+        self._forks: dict[str, ForkRow] = {}
 
     def _store_event(self, row: EventRow) -> None:
         """Mirror Postgres: a new row is numbered on insert; an upsert onto
@@ -297,3 +299,14 @@ class InMemoryTraceStore:
 
     async def get_replay_report(self, run_id: str) -> ReplayReportRow | None:
         return self._replay_reports.get(run_id)
+
+    async def insert_fork(self, fork: ForkRow) -> None:
+        self._forks[fork.fork_id] = fork
+
+    async def list_forks(self, run_id: str, *, limit: int) -> list[ForkRow]:
+        rows = [fork for fork in self._forks.values() if fork.run_id == run_id]
+        rows.sort(key=lambda fork: fork.fork_id, reverse=True)
+        return rows[:limit]
+
+    async def get_fork(self, fork_id: str) -> ForkRow | None:
+        return self._forks.get(fork_id)

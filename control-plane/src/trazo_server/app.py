@@ -23,6 +23,7 @@ from redis.asyncio import Redis
 from trazo_server import __version__
 from trazo_server.api import (
     auth_router,
+    forks_router,
     ingest_router,
     live_router,
     policy_router,
@@ -170,6 +171,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router)
     app.include_router(ingest_router)
     app.include_router(query_router)
+    app.include_router(forks_router)
     app.include_router(live_router)
     app.include_router(policy_router)
 

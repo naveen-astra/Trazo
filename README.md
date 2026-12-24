@@ -453,6 +453,8 @@ fork.status  # finished, stopped or error
 fork.output  # what the entrypoint returned
 fork.live_calls  # what was really called
 fork.dropped  # what the recorded run did and this one did not
+
+session.save_fork(fork)  # optional: show it in Replay Studio
 ```
 
 It needs a registered entrypoint, like any replay. The demo wrappers do the same
@@ -477,8 +479,11 @@ After the changed call:
   that runs for real.
 
 A fork is one possible continuation, not a prediction of what the agent usually
-does. Nothing is sent to the control plane; the result exists only in the
-returned report. If the run no longer matches its recording *before* the changed
+does. It exists only in the returned report unless you save it, with
+`save_fork()` or `--save`. A saved fork is listed under its run in the
+dashboard's Replay Studio, with the changed result, what the agent did next and
+what it no longer did. The keys redacted from recordings are redacted from it
+too. If the run no longer matches its recording *before* the changed
 call, `fork()` raises `ReplayDivergence`, because the comparison would mean
 nothing.
 
@@ -698,6 +703,8 @@ API key as a bearer token. A session grants read access only.
 | `GET` | `/v1/runs/{run_id}/policy-decisions` | Policy decisions recorded on this run |
 | `GET` | `/v1/runs/{run_id}/replay-bundle` | Everything needed to replay this run |
 | `GET` / `POST` | `/v1/runs/{run_id}/replay-report` | Fetch or submit a fidelity report |
+| `GET` / `POST` | `/v1/runs/{run_id}/forks` | List or save forks of this run |
+| `GET` | `/v1/forks/{fork_id}` | One saved fork, with every call it made |
 | `GET` | `/v1/projects` | Known projects with run counts |
 | `GET` | `/v1/stats` | Dashboard aggregates: success rate, cost, percentiles |
 | `GET` | `/v1/tools` | Per-tool call counts, errors, p50/p95 latency |
@@ -733,7 +740,7 @@ subcommand.
 | `trazo replay <run_id> [--step N] [--mode strict\|lenient] [--json]` | Re-drive a recorded run under a registered entrypoint |
 | `trazo verify <run_id> [--json] [--no-submit]` | Fidelity report: boundary, state, overhead |
 | `trazo fork <run_id>` | List the calls a run can be forked at |
-| `trazo fork <run_id> --at SEQ --result VALUE [--live-tool NAME] [--live-memory] [--max-live-calls N] [--json]` | Change one recorded result and carry on from there |
+| `trazo fork <run_id> --at SEQ --result VALUE [--live-tool NAME] [--live-memory] [--max-live-calls N] [--save] [--json]` | Change one recorded result and carry on from there; `--save` stores the result for the dashboard |
 
 ```bash
 trazo --endpoint http://localhost:8420 doctor
@@ -904,10 +911,10 @@ suites, working end to end against a live stack.
 | LangGraph adapter | Complete |
 | CrewAI adapter | Complete: tracing, plus inline policy enforcement on the crew's agent and task tools |
 | Ingestion pipeline | Complete: HTTP to Redis Streams to PostgreSQL |
-| Replay engine | Complete: record-and-substitute, divergence detection, fidelity harness, forking (SDK and command line; not in the dashboard) |
+| Replay engine | Complete: record-and-substitute, divergence detection, fidelity harness, forking |
 | Failure detection | Complete: three rule-based detectors, scored against a 300-run labeled corpus. Goal drift: opt-in judge built and tested, no judge model validated yet |
 | Policy engine | Complete: synchronous inline enforcement via OPA |
-| Dashboard | Complete: timeline, flow graph, memory inspector, replay stepper, incidents, policy log, settings |
+| Dashboard | Complete: timeline, flow graph, memory inspector, replay stepper, saved forks, incidents, policy log, settings |
 | TrazoBench | Complete: adapter interface, corpus manifests, baseline comparison |
 | Production deployment | Complete: HTTPS, sign-in, internal-only datastores, hardened containers, backups |
 | Published packages | Not yet on PyPI or npm — install from a clone |

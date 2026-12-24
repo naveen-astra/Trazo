@@ -28,6 +28,10 @@ export type ProjectsPage = components["schemas"]["ProjectsPage"];
 export type DetectionsFeedPage = components["schemas"]["DetectionsFeedPage"];
 export type PolicyDecisionsFeedPage = components["schemas"]["PolicyDecisionsFeedPage"];
 export type ReplayReportOut = components["schemas"]["ReplayReportOut"];
+export type ForkCall = components["schemas"]["ForkCall"];
+export type ForkSummary = components["schemas"]["ForkSummary"];
+export type ForksPage = components["schemas"]["ForksPage"];
+export type ForkOut = components["schemas"]["ForkOut"];
 export type AuthSession = components["schemas"]["SessionOut"];
 
 /** Same origin unless VITE_API_BASE_URL says otherwise. Every way the
@@ -254,6 +258,14 @@ export async function getReplayReport(runId: string): Promise<ReplayReportOut | 
     throw new Error(`${path} -> HTTP ${response.status}`);
   }
   return (await response.json()) as ReplayReportOut;
+}
+
+export function listForks(runId: string): Promise<ForksPage> {
+  return fetchJson<ForksPage>(`/v1/runs/${encodeURIComponent(runId)}/forks`);
+}
+
+export function getFork(forkId: string): Promise<ForkOut> {
+  return fetchJson<ForkOut>(`/v1/forks/${encodeURIComponent(forkId)}`);
 }
 
 // The replay-bundle endpoint returns raw NDJSON (application/x-ndjson,

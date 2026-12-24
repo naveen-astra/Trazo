@@ -91,3 +91,7 @@ def new_event_id() -> str:
 
 def new_detection_id() -> str:
     return f"det_{new_ulid()}"
+
+
+def new_fork_id() -> str:
+    return f"fork_{new_ulid()}"

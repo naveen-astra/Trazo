@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { isBlobRef } from "../api/runApi";
 import CopyButton from "../components/CopyButton";
 import DivergenceReport from "../components/DivergenceReport";
+import ForksPanel from "../components/ForksPanel";
 import {
   IconPause,
   IconPlay,
@@ -391,6 +392,13 @@ export default function ReplayStepperPage() {
             </div>
           </div>
         )}
+      </div>
+
+      <div className="card">
+        <div className="card__head">
+          <h2 className="card__title">Forks</h2>
+        </div>
+        <ForksPanel runId={runId} />
       </div>
     </div>
   );

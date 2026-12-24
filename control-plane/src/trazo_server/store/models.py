@@ -160,3 +160,14 @@ replay_reports = sa.Table(
     sa.Column("replay_overhead", sa.Float),
     sa.Column("verified_at", sa.DateTime(timezone=True), nullable=False),
 )
+
+forks = sa.Table(
+    "forks",
+    metadata,
+    # Kept, not upserted: each fork of a run changes something else.
+    sa.Column("fork_id", sa.Text, primary_key=True),
+    sa.Column("run_id", sa.Text, sa.ForeignKey("runs.run_id"), nullable=False),
+    sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("report", JSONB, nullable=False),
+    sa.Index("forks_run", "run_id", "fork_id"),
+)

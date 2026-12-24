@@ -33,6 +33,7 @@ from typing import Any
 
 from trazo.core.fingerprint import fingerprint_for
 from trazo.core.replay_bundle import RecordedEvent, ReplayBundle
+from trazo.core.serialization import to_json_safe
 from trazo.core.substituter import (
     LOOKAHEAD,
     RESULT_FIELD_BY_KIND,
@@ -72,6 +73,10 @@ class ForkCall:
 
     def fail(self, error: BaseException) -> None:
         self.error = f"{type(error).__name__}: {error}"
+
+
+def _unchanged(value: Any) -> Any:
+    return value
 
 
 def call_name(kind: str, payload: dict[str, Any]) -> str:
@@ -315,3 +320,51 @@ class ForkReport:
             float((call.result or {}).get("cost_usd") or 0.0)
             for call in self.live_calls
         )
+
+    def to_dict(self, *, redact: Callable[[Any], Any] = _unchanged) -> dict[str, Any]:
+        """The report as JSON-safe data: what ``trazo fork --json`` prints
+        and what a saved fork is stored as. ``redact`` is applied to
+        everything the agent or the caller put in."""
+        field_name = RESULT_FIELD_BY_KIND[self.at.kind]
+
+        def as_result(value: Any) -> Any:
+            # Under the name it is recorded by, which may itself be redacted.
+            return redact({field_name: value})[field_name]
+
+        return {
+            "status": self.status,
+            "forked_at": {
+                "seq": self.at.seq,
+                "kind": self.at.kind,
+                "name": call_name(self.at.kind, self.at.payload),
+                "recorded": as_result(to_json_safe(self.recorded_value)),
+                "changed_to": as_result(self.new_value),
+            },
+            "calls": [
+                {
+                    "kind": call.kind,
+                    "name": call.name,
+                    "source": call.source,
+                    "recorded_seq": call.recorded_seq,
+                    "inputs": redact(to_json_safe(call.inputs)),
+                    "result": redact(to_json_safe(call.result)),
+                    "error": call.error,
+                }
+                for call in self.calls
+            ],
+            "dropped": [
+                {
+                    "seq": event.seq,
+                    "kind": event.kind,
+                    "name": call_name(event.kind, event.payload),
+                }
+                for event in self.dropped
+            ],
+            "live_calls": len(self.live_calls),
+            "cost_usd": self.cost_usd,
+            "stopped": str(self.stopped) if self.stopped else None,
+            "error": f"{type(self.error).__name__}: {self.error}"
+            if self.error
+            else None,
+            "output": redact(to_json_safe(self.output)),
+        }
