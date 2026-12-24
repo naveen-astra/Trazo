@@ -81,7 +81,9 @@ Use `trazo[crewai]` for CrewAI. Then wrap your existing graph:
 import trazo
 from trazo.integrations.langgraph import instrument
 
-trazo.init(project="my-agent", endpoint="http://localhost:8420", api_key="dev-change-me")
+trazo.init(
+    project="my-agent", endpoint="http://localhost:8420", api_key="dev-change-me"
+)
 
 agent = instrument(build_my_graph())
 agent.invoke({"query": "..."})
@@ -166,7 +168,7 @@ anything, then switch to `enforce`. See [Writing policies](docs/policies.md).
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph app["Your process"]
         Agent["Agent<br/>LangGraph · CrewAI · custom"] --> SDK["Trazo SDK"]
     end
