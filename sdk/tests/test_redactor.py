@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from trazo.core.redactor import Redactor
 
 
@@ -66,3 +68,32 @@ def test_redactor__leaves_non_dict_non_list_values_untouched() -> None:
     assert redactor.redact(5) == 5
     assert redactor.redact("plain string") == "plain string"
     assert redactor.redact(None) is None
+
+
+def test_redactor__recurses_into_tuples() -> None:
+    assert Redactor().redact(({"secret": "y"},)) == [{"secret": "***REDACTED***"}]
+
+
+def test_from_env__adds_the_configured_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRAZO_REDACT_KEYS", "ssn, Phone,")
+    value = {"ssn": "1", "home_phone": "2", "password": "3", "safe": "ok"}
+
+    result = Redactor.from_env().redact(value)
+
+    assert result == {
+        "ssn": "***REDACTED***",
+        "home_phone": "***REDACTED***",
+        "password": "***REDACTED***",
+        "safe": "ok",
+    }
+
+
+def test_from_env__without_the_setting_keeps_the_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("TRAZO_REDACT_KEYS", raising=False)
+    value = {"ssn": "1", "password": "3"}
+    assert Redactor.from_env().redact(value) == {
+        "ssn": "1",
+        "password": "***REDACTED***",
+    }

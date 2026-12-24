@@ -64,7 +64,7 @@ class Recorder:
         substituter: Substituter | None = None,
     ) -> None:
         self._shipper = shipper
-        self._redactor = redactor or Redactor()
+        self._redactor = redactor or Redactor.from_env()
         self.mode = mode
         self.substituter = substituter
 

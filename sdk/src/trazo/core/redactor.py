@@ -9,6 +9,7 @@ the server (a key that shouldn't leave the host must never be sent at all).
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable
 from typing import Any
 
@@ -38,13 +39,19 @@ class Redactor:
             k.lower() for k in (*_DEFAULT_REDACT_KEYS, *extra_keys) if k
         )
 
+    @classmethod
+    def from_env(cls) -> Redactor:
+        """The default patterns plus the ones in ``TRAZO_REDACT_KEYS``."""
+        extra = os.environ.get("TRAZO_REDACT_KEYS", "")
+        return cls(k.strip() for k in extra.split(","))
+
     def redact(self, value: Any) -> Any:
         if isinstance(value, dict):
             return {
                 k: (_REDACTED_PLACEHOLDER if self._is_sensitive(k) else self.redact(v))
                 for k, v in value.items()
             }
-        if isinstance(value, list):
+        if isinstance(value, (list, tuple)):
             return [self.redact(v) for v in value]
         return value
 

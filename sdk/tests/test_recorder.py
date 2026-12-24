@@ -289,3 +289,17 @@ def test_boundary__replay_mode_propagates_divergence_in_strict_mode() -> None:
             },
             lambda: {},
         )
+
+
+def test_recorder__ships_nothing_under_a_key_the_user_asked_to_redact(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TRAZO_REDACT_KEYS", "ssn")
+    shipper = _FakeShipper()
+    with run_scope("proj"):
+        Recorder(shipper=shipper).boundary(
+            "tool.call",
+            {"tool_name": "lookup", "args": {"ssn": "123-45-6789"}},
+            lambda: {"result": {"ssn": "123-45-6789"}, "status": "ok"},
+        )
+    assert "123-45-6789" not in str(shipper.enqueued)
