@@ -197,7 +197,7 @@ def trace_memory_read(*, store: str = "vector") -> Callable[[F], F]:
 
     The wrapped function's bound arguments supply ``query`` (its ``query``
     parameter if present, otherwise the whole bound-argument dict) and
-    ``k`` (its ``k`` parameter, if present). The function's return value
+    ``k`` (its ``k`` parameter, or 0 without one). The function's return value
     becomes ``results`` and is returned to the caller unchanged.
     """
 
@@ -208,6 +208,8 @@ def trace_memory_read(*, store: str = "vector") -> Callable[[F], F]:
             call_args = _bind_args(fn, args, kwargs)
             query = call_args.get("query", call_args)
             k = call_args.get("k")
+            if not isinstance(k, int):
+                k = 0  # the schema wants a number; 0 says none was given
             start = time.monotonic()
 
             def execute() -> dict[str, Any]:

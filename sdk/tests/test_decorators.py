@@ -13,6 +13,7 @@ import httpx
 import pytest
 
 from trazo.core.context import run_scope
+from trazo.core.events import EventAdapter
 from trazo.core.policy import PolicyHook, PolicyMode
 from trazo.core.recorder import Recorder, RecorderMode
 from trazo.core.replay_bundle import RecordedEvent, ReplayBundle
@@ -149,6 +150,19 @@ def test_trace_tool__exception_propagates_and_nothing_is_recorded() -> None:
         fails()
 
     assert shipper.enqueued == []
+
+
+def test_trace_memory_read__is_valid_for_a_function_without_k() -> None:
+    _, shipper = _install_recorder()
+
+    @trace_memory_read()
+    def recall(query: str) -> list[str]:
+        return ["x"]
+
+    with run_scope("proj"):
+        assert recall("q") == ["x"]
+
+    EventAdapter.validate_python(shipper.enqueued[0])
 
 
 def test_trace_llm__records_llm_call_and_returns_the_real_value() -> None:
