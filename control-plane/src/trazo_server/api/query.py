@@ -469,9 +469,10 @@ async def list_policy_decisions(
 class DivergenceOut(BaseModel):
     kind: str
     reason: str
-    expected_seq: int
-    expected_event_id: str
-    expected_fingerprint: str
+    # None when the recording has no such call at all.
+    expected_seq: int | None = None
+    expected_event_id: str | None = None
+    expected_fingerprint: str | None = None
     live_fingerprint: str
 
 

@@ -389,3 +389,42 @@ async def test_ingest_events__rejects_kinds_only_the_control_plane_records(
     assert [r["index"] for r in body["rejected"]] == [1]
     assert "recorded by the control plane" in body["rejected"][0]["reason"]
     assert len(await _published_messages(bus)) == 1
+
+
+async def test_submit_replay_report__accepts_a_call_that_was_never_recorded(
+    client: TestClient, trace_store: InMemoryTraceStore
+) -> None:
+    """Such a divergence has no recorded event to point at. Requiring one
+    turned the whole report away, just when there was something to report."""
+    await trace_store.upsert_run(_run_row())
+    divergence = {
+        "kind": "tool.call",
+        "reason": "unrecorded",
+        "expected_seq": None,
+        "expected_event_id": None,
+        "expected_fingerprint": None,
+        "live_fingerprint": "sha256:" + "b" * 64,
+    }
+
+    response = client.post(
+        "/v1/runs/run_1/replay-report",
+        json=_report_body(divergences=[divergence]),
+        headers=_auth_headers(),
+    )
+
+    assert response.status_code == 204
+    fetched = client.get("/v1/runs/run_1/replay-report").json()
+    assert fetched["divergences"] == [divergence]
+
+
+def _run_row() -> RunRow:
+    return RunRow(
+        run_id="run_1",
+        project_id="proj_1",
+        framework="langgraph",
+        status="ok",
+        started_at=_NOW,
+        finished_at=None,
+        tags={},
+        totals={},
+    )
