@@ -570,4 +570,4 @@ def test_main__end_to_end_against_a_small_fixture_corpus(tmp_path: Path) -> None
 
     assert exit_code == 0
     report = out_path.read_text(encoding="utf-8")
-    assert "| loop | 1 | 1 | 0 | 0 |" in report
+    assert "| loop | 1 | 1 | 1 | 0 | 0 |" in report

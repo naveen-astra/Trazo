@@ -36,6 +36,15 @@ loop wearing a Thrash costume, not several calls genuinely cycling; it's
 LoopDetector's signature, not this one's (verified against the corpus:
 without this exclusion, every injected-loop run also tripped Thrash).
 
+A short run never fills that six-call window, so stuck agents that give up
+early went unseen (every CrewAI thrash run in the corpus). Until it fills, a
+run of ``TRAZO_DETECT_THRASH_SHORT_RUN_CALLS`` (default 4, 0 to turn off) or
+more calls is judged against a stricter bar that makes up for the smaller
+sample: *every* call so far returned the same result, at least three of them
+were different calls, and the latest is an exact repeat. Three different
+questions with one answer, and now asking again. Without the repeat, writing
+four files that each return "ok" would qualify.
+
 Config: ``TRAZO_DETECT_THRASH_MIN_DISTINCT_CALLS`` (default 2),
 ``TRAZO_DETECT_THRASH_WINDOW_CALLS`` (default 6). AI_DEBUGGER.md §2
 names 4+ distinct *tools* as its starting point; this counts distinct
@@ -62,6 +71,10 @@ def _env_int(name: str, default: int) -> int:
     return int(raw) if raw else default
 
 
+# How many different calls must share one result before a short run counts.
+_SHORT_MIN_DISTINCT_CALLS = 3
+
+
 class ThrashDetector:
     id = "thrash"
 
@@ -70,6 +83,7 @@ class ThrashDetector:
         *,
         min_distinct_calls: int | None = None,
         window_calls: int | None = None,
+        short_run_calls: int | None = None,
     ) -> None:
         self.min_distinct_calls = min_distinct_calls or _env_int(
             "TRAZO_DETECT_THRASH_MIN_DISTINCT_CALLS", 2
@@ -77,10 +91,18 @@ class ThrashDetector:
         self.window_calls = window_calls or _env_int(
             "TRAZO_DETECT_THRASH_WINDOW_CALLS", 6
         )
+        self.short_run_calls = (
+            short_run_calls
+            if short_run_calls is not None
+            else _env_int("TRAZO_DETECT_THRASH_SHORT_RUN_CALLS", 4)
+        )
 
     def on_event(self, event: Event, window: RunWindow) -> Detection | None:
         if event.kind != "tool.call":
             return None
+
+        if self._thrashes_early(window):
+            return self._detection(window, len(window.recent_tool_fingerprints))
 
         recent_fps = list(window.recent_tool_fingerprints)[-self.window_calls :]
         if len(recent_fps) < self.window_calls:
@@ -113,20 +135,39 @@ class ThrashDetector:
         if novel_in_second_half:
             return None  # still turning up something new -- real progress
 
-        recent_names = list(window.recent_tool_names)[-self.window_calls :]
+        return self._detection(window, self.window_calls)
+
+    def _thrashes_early(self, window: RunWindow) -> bool:
+        fingerprints = list(window.recent_tool_fingerprints)
+        if self.short_run_calls <= 0 or None in fingerprints:
+            return False
+        if not self.short_run_calls <= len(fingerprints) < self.window_calls:
+            return False
+        results = set(window.recent_tool_result_keys)
+        return (
+            len(set(fingerprints)) >= _SHORT_MIN_DISTINCT_CALLS
+            and len(results) == 1
+            and fingerprints[-1] in fingerprints[:-1]
+        )
+
+    def _detection(self, window: RunWindow, calls: int) -> Detection:
+        """The finding, over the last ``calls`` tool calls."""
+        recent_fps = list(window.recent_tool_fingerprints)[-calls:]
+        recent_results = list(window.recent_tool_result_keys)[-calls:]
+        recent_names = list(window.recent_tool_names)[-calls:]
         recent_boundary_ids = [
             b.event_id for b in window.recent_boundaries if b.kind == "tool.call"
-        ][-self.window_calls :]
+        ][-calls:]
         return Detection(
             detector="thrash",
             severity="warn",
             evidence_event_ids=recent_boundary_ids,
             details={
                 "distinct_tool_names": sorted(set(recent_names)),
-                "distinct_fingerprint_count": len(distinct_fps),
+                "distinct_fingerprint_count": len(set(recent_fps) - {None}),
                 "distinct_result_count": len(set(recent_results)),
                 "min_distinct_calls": self.min_distinct_calls,
-                "window_calls": self.window_calls,
+                "window_calls": calls,
             },
             window=window.as_summary(),
         )

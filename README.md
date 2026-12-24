@@ -748,30 +748,28 @@ with `make benchmark` — they are computed, not transcribed.
 
 | Class | Precision | Recall | False positive rate (clean) |
 |---|---|---|---|
-| loop | 67% | 100% | 0% |
+| loop | 100% | 100% | 0% |
 | budget | 100% | 100% | 0% |
-| thrash | 100% | 50% | 0% |
+| thrash | 100% | 100% | 0% |
 
 **Baseline comparison**, flag-any-fault, against a random flagger:
 
 | Adapter | Precision | Recall | False positive rate |
 |---|---|---|---|
-| Trazo (loop + budget + thrash) | 100% | 62% | 0% |
+| Trazo (loop + budget + thrash) | 100% | 75% | 0% |
 | Random flagger baseline | 71% | 82% | 67% |
 
 **Replay fidelity** across the demo corpus: 100% boundary fidelity, 100% state
 fidelity, 0 divergences, with replay overhead between 1.5x and 5x depending on
 machine and cache state.
 
-These numbers are reported as measured, including where they are weak. The
-`thrash` detector used to fire on every long research-assistant run, budget and
-drift runs included, which was a 33% precision. It now also requires the recent
-calls to have returned the same result, so an agent that revisits queries but
-learns from each one is left alone. That raised thrash precision to 100% and
-lowered the flag-any-fault recall from 75% to 62%: the 25 drift runs had only
-looked detected because thrash fired on them by mistake, and no rule detector
-targets drift. Thrash recall stays at 50% because the content-pipeline corpus
-runs make five tool calls, fewer than the six-call window.
+**Read the detection numbers as a regression check, not an accuracy
+estimate.** The demo agents are scripted, so repeated runs of one fault are
+identical: each 50-run class contains only two distinct behaviours, one per
+demo. The detectors' thresholds were also chosen on this same corpus, with no
+held-out set. How the detectors do on agents they were not tuned on has not
+been measured. The 25% of faulty runs that go unflagged are the drift runs,
+which no rule detector targets.
 A third-party tool can be scored against the same corpus by implementing the
 adapter interface in `benchmark/adapter.py`. Details in
 [benchmark/README.md](benchmark/README.md).
@@ -873,11 +871,16 @@ Known limitations, stated explicitly:
   going after a denial; the denied tool never runs, and `kickoff()` raises
   `PolicyDenied` once the crew stops. Tools added to an agent mid-run are not
   governed.
-- The `thrash` detector catches only half of the injected thrash runs (50%
-  recall): runs shorter than its six-call window are never judged. It flags a
-  run when varied calls keep returning the identical result, so a tool that
-  fails differently each time, or an agent that thrashes through a tool whose
-  results vary, is not caught.
+- The rule detectors score 100% on the benchmark corpus, but that corpus holds
+  only two distinct behaviours per fault and the detectors were tuned on it, so
+  expect less on your own agents. `thrash` in particular only flags varied
+  calls that keep returning the identical result: a tool that fails differently
+  each time, or whose results vary, is not caught.
+- Replay cannot answer, and so refuses rather than run for real: text-completion
+  (non-chat) LangChain models, LangChain event streaming, CrewAI tools found at
+  run time (MCP servers), and CrewAI's own memory (`memory=True`). A tool call
+  that raised an error is not recorded, so replaying past one reports a
+  divergence.
 - Goal-drift detection is built but unproven: it needs a judge model, and the
   one tried (Qwen2.5 3B) flagged every run, so no model is recommended yet.
   While it runs it waits on the judge, so a slow judge delays other detectors on

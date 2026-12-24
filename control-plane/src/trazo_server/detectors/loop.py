@@ -28,13 +28,24 @@ run regardless of any injected fault — confirmed against the corpus
 budget/thrash/drift run alongside the genuinely stuck ones. A repeated
 read of the same key is normal; a repeated *call* that keeps producing
 the same result is the actual stuck signature.
+
+A repeated ``llm.call`` additionally has to come without the agent
+changing what it does in between. An agent whose tools have stopped
+answering asks the model the identical question each time, because the
+tool results in its prompt are identical, while still trying one
+different tool call after another. That is thrash seen from the model's
+side, and it was the whole of this detector's 33% false discovery rate
+on the corpus. So repeated prompts with two or more distinct tool calls
+between them are left to ThrashDetector; repeated prompts with none, or
+with the same tool call each time, are still a loop. ``tool.call``
+repeats need no such check: an A-B-A-B cycle repeats A by itself.
 """
 
 from __future__ import annotations
 
 import os
 
-from trazo_server.detectors.base import Detection, RunWindow
+from trazo_server.detectors.base import BoundaryRecord, Detection, RunWindow
 from trazo_server.events import Event
 
 _LOOP_ELIGIBLE_KINDS = frozenset({"llm.call", "tool.call"})
@@ -43,6 +54,15 @@ _LOOP_ELIGIBLE_KINDS = frozenset({"llm.call", "tool.call"})
 def _env_int(name: str, default: int) -> int:
     raw = os.environ.get(name)
     return int(raw) if raw else default
+
+
+def _tool_calls_varied(recent: list[BoundaryRecord], since_seq: int) -> bool:
+    """Whether at least two different tool calls were made since
+    ``since_seq``: the agent is trying different things, not looping."""
+    distinct = {
+        b.fingerprint for b in recent if b.kind == "tool.call" and b.seq > since_seq
+    }
+    return len(distinct) >= 2
 
 
 class LoopDetector:
@@ -70,6 +90,8 @@ class LoopDetector:
             if b.kind == event.kind and b.fingerprint == event.fingerprint
         ]
         if len(matches) < self.min_repeats:
+            return None
+        if event.kind == "llm.call" and _tool_calls_varied(recent, matches[0].seq):
             return None
 
         return Detection(

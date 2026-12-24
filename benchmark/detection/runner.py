@@ -84,6 +84,27 @@ class RunResult:
     onset_seq: int | None
     first_fire_seq: dict[str, int]
     any_detector_fired: bool
+    # What the run did, ignoring ids and timing: see run_shape().
+    shape: tuple[object, ...] = ()
+
+
+def run_shape(project: str, events: list[Event]) -> tuple[object, ...]:
+    """The run's behaviour as a detector can tell it apart: which boundary
+    calls it made, in order, with each distinct call and each distinct
+    result numbered by first appearance. Two runs of one shape are the same
+    test case run twice."""
+    calls: dict[str | None, int] = {}
+    results: dict[str, int] = {}
+    shape: list[object] = [project]
+    for event in sorted(events, key=lambda e: e.seq):
+        if event.fingerprint is None:
+            continue
+        call = calls.setdefault(event.fingerprint, len(calls))
+        payload = event.payload.model_dump(mode="json")
+        outcome = [payload.get(k) for k in ("result", "response", "cost_usd")]
+        key = json.dumps(outcome, sort_keys=True)
+        shape.append((event.kind, call, results.setdefault(key, len(results))))
+    return tuple(shape)
 
 
 def load_entries(index_path: Path) -> list[CorpusEntry]:
@@ -167,6 +188,7 @@ def score_run(
         onset_seq=onset,
         first_fire_seq=first_fire,
         any_detector_fired=bool(first_fire),
+        shape=run_shape(entry.project, events),
     )
 
 
@@ -190,6 +212,7 @@ class ClassMetrics:
     recall: float | None
     fpr_on_clean: float | None
     median_latency_events: float | None
+    distinct_shapes: int = 0
 
 
 def compute_class_metrics(label: str, results: list[RunResult]) -> ClassMetrics:
@@ -226,6 +249,7 @@ def compute_class_metrics(label: str, results: list[RunResult]) -> ClassMetrics:
         recall=recall,
         fpr_on_clean=fpr_on_clean,
         median_latency_events=median_latency,
+        distinct_shapes=len({r.shape for r in labeled}),
     )
 
 
@@ -312,13 +336,14 @@ def render_report(
         "",
         "Regenerate with `uv run --project sdk python benchmark/detection/runner.py`.",
         "",
-        "| Class | Corpus | TP | FN | FP | Precision | Recall | FPR (clean) "
-        "| Median latency (events) |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "| Class | Corpus | Distinct behaviours | TP | FN | FP | Precision "
+        "| Recall | FPR (clean) | Median latency (events) |",
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for m in class_metrics:
         lines.append(
-            f"| {m.label} | {m.corpus_size} | {m.true_positives} | "
+            f"| {m.label} | {m.corpus_size} | {m.distinct_shapes} | "
+            f"{m.true_positives} | "
             f"{m.false_negatives} | {m.false_positives} | "
             f"{_fmt(m.precision, pct=True)} | {_fmt(m.recall, pct=True)} | "
             f"{_fmt(m.fpr_on_clean, pct=True)} | "
@@ -330,6 +355,15 @@ def render_report(
         f"{drift_corpus_size} runs — no rule detector targets drift "
         "(AI_DEBUGGER.md §5's stretch classifier, TRZ-P5-07); reported "
         "as corpus size only."
+    )
+    lines.append("")
+    lines.append(
+        "**Read these as a regression check, not an accuracy estimate.** The "
+        "demo agents are scripted, so repeated runs of one fault are "
+        "identical: the *distinct behaviours* column is the real sample size. "
+        "The detectors' thresholds were also chosen on this same corpus, with "
+        "no held-out set. How they do on agents they were not tuned on has "
+        "not been measured."
     )
 
     if overall_metrics:

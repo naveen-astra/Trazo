@@ -136,3 +136,64 @@ def test_loop__thresholds_are_config_driven() -> None:
 
     assert len(lenient_detections) >= 1
     assert strict_detections == []
+
+
+def _llm_call(*, seq: int, fingerprint: str) -> Event:
+    return _event(
+        event_id=f"evt_{seq}",
+        seq=seq,
+        kind="llm.call",
+        fingerprint=fingerprint,
+        payload={
+            "provider": "p",
+            "model": "m",
+            "params": {},
+            "messages_in": [],
+            "response": "r",
+            "tokens_in": 1,
+            "tokens_out": 1,
+            "cost_usd": 0.0,
+            "latency_ms": 1.0,
+        },
+    )
+
+
+def _prompt_then_tool(tool_fingerprints: str) -> list[Event]:
+    """The same prompt before each of the given tool calls."""
+    events: list[Event] = []
+    for char in tool_fingerprints:
+        prompt = f"sha256:{'f' * 64}"
+        events.append(_llm_call(seq=len(events), fingerprint=prompt))
+        tool = f"sha256:{char * 64}"
+        events.append(_tool_call(seq=len(events), fingerprint=tool))
+    return events
+
+
+def test_loop__a_repeated_prompt_with_no_tool_calls_is_a_loop() -> None:
+    events = [_llm_call(seq=i, fingerprint=f"sha256:{'f' * 64}") for i in range(4)]
+
+    detections = _feed(LoopDetector(), RunWindow(_RUN_ID), events)
+
+    assert [d.details["kind"] for d in detections] == ["llm.call"]
+
+
+def test_loop__a_repeated_prompt_with_the_same_tool_call_is_a_loop() -> None:
+    detections = _feed(LoopDetector(), RunWindow(_RUN_ID), _prompt_then_tool("aaaa"))
+
+    assert {d.details["kind"] for d in detections} == {"llm.call", "tool.call"}
+
+
+def test_loop__a_repeated_prompt_with_varied_tool_calls_is_not_a_loop() -> None:
+    """The tools have stopped answering, so the prompt stops changing, but
+    the agent keeps trying different things: ThrashDetector's signature."""
+    detections = _feed(LoopDetector(), RunWindow(_RUN_ID), _prompt_then_tool("abcab"))
+
+    assert detections == []
+
+
+def test_loop__alternating_between_two_calls_is_still_a_loop() -> None:
+    detections = _feed(
+        LoopDetector(), RunWindow(_RUN_ID), _prompt_then_tool("abababab")
+    )
+
+    assert {d.details["kind"] for d in detections} == {"tool.call"}

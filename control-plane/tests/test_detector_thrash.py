@@ -65,7 +65,7 @@ def test_thrash__fires_when_cycling_through_a_fixed_set_of_fingerprints() -> Non
     """3 distinct fingerprints (queries), all seen once already, then
     the window's second half repeats only fingerprints from the first
     half -- nothing new discovered."""
-    detector = ThrashDetector(min_distinct_calls=2, window_calls=6)
+    detector = ThrashDetector(min_distinct_calls=2, window_calls=6, short_run_calls=0)
     window = RunWindow(_RUN_ID)
     events = [
         _tool_call(seq=0, fingerprint=_FP_A),
@@ -188,7 +188,7 @@ def test_thrash__does_not_fire_when_different_calls_return_different_results() -
 
 
 def test_thrash__fires_when_one_result_comes_back_for_every_call() -> None:
-    detector = ThrashDetector(min_distinct_calls=2, window_calls=6)
+    detector = ThrashDetector(min_distinct_calls=2, window_calls=6, short_run_calls=0)
     window = RunWindow(_RUN_ID)
     fingerprints = [_FP_A, _FP_B, _FP_C, _FP_A, _FP_B, _FP_C]
     events = [
@@ -212,3 +212,56 @@ def test_thrash__one_differing_result_in_the_window_is_enough_to_stay_quiet() ->
     ]
 
     assert _feed(detector, window, events) == []
+
+
+def test_thrash__a_short_run_stuck_on_one_answer_is_caught() -> None:
+    """Three different questions, one answer, and now a repeat: the run is
+    over before the six-call window ever fills."""
+    window = RunWindow(_RUN_ID)
+    fingerprints = [_FP_A, _FP_B, _FP_C, _FP_B]
+    events = [_tool_call(seq=i, fingerprint=fp) for i, fp in enumerate(fingerprints)]
+
+    detections = _feed(ThrashDetector(), window, events)
+
+    assert len(detections) == 1
+    assert detections[0].evidence_event_ids == [e.event_id for e in events]
+    assert detections[0].details["window_calls"] == 4
+
+
+def test_thrash__different_calls_that_all_return_ok_are_not_thrash() -> None:
+    """Writing five files that each return "ok" is progress."""
+    window = RunWindow(_RUN_ID)
+    events = [
+        _tool_call(seq=i, fingerprint=f"sha256:{c * 64}", result="ok")
+        for i, c in enumerate("abcde")
+    ]
+
+    assert _feed(ThrashDetector(), window, events) == []
+
+
+def test_thrash__a_short_run_that_retries_one_call_is_not_thrash() -> None:
+    """A retry or two, then something else: too few different calls."""
+    window = RunWindow(_RUN_ID)
+    fingerprints = [_FP_A, _FP_A, _FP_B, _FP_A]
+    events = [_tool_call(seq=i, fingerprint=fp) for i, fp in enumerate(fingerprints)]
+
+    assert _feed(ThrashDetector(), window, events) == []
+
+
+def test_thrash__a_short_run_whose_repeat_learned_something_is_quiet() -> None:
+    window = RunWindow(_RUN_ID)
+    calls = [(_FP_A, "none"), (_FP_B, "none"), (_FP_C, "none"), (_FP_B, "found")]
+    events = [
+        _tool_call(seq=i, fingerprint=fp, result=result)
+        for i, (fp, result) in enumerate(calls)
+    ]
+
+    assert _feed(ThrashDetector(), window, events) == []
+
+
+def test_thrash__the_short_run_rule_can_be_turned_off() -> None:
+    window = RunWindow(_RUN_ID)
+    fingerprints = [_FP_A, _FP_B, _FP_C, _FP_B]
+    events = [_tool_call(seq=i, fingerprint=fp) for i, fp in enumerate(fingerprints)]
+
+    assert _feed(ThrashDetector(short_run_calls=0), window, events) == []
