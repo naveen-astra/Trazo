@@ -265,7 +265,7 @@ class StoreWorker:
 
     async def _offload_and_build_row(self, event: Event) -> EventRow:
         payload = event.payload.model_dump(
-            mode="json", by_alias=True, exclude_none=True
+            mode="json", by_alias=True, exclude_unset=True
         )
         offloadable = _OFFLOADABLE_FIELDS_BY_KIND.get(event.kind, frozenset())
         blob_entries: list[dict[str, object]] = []

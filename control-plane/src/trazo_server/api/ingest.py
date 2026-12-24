@@ -92,7 +92,8 @@ async def ingest_events(
             )
             INGEST_EVENTS_TOTAL.labels(result="rejected").inc()
             continue
-        encoded = EventAdapter.dump_json(event, by_alias=True, exclude_none=True)
+        # exclude_unset, not exclude_none: a null `result` is a required field.
+        encoded = EventAdapter.dump_json(event, by_alias=True, exclude_unset=True)
         await bus.publish(EVENTS_STREAM, {"event": encoded.decode("utf-8")})
         accepted += 1
         INGEST_EVENTS_TOTAL.labels(result="accepted").inc()

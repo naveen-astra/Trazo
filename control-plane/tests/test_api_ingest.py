@@ -21,9 +21,11 @@ from trazo_server.api.deps import get_event_bus, get_trace_store
 from trazo_server.app import create_app
 from trazo_server.bus.memory import InMemoryEventBus
 from trazo_server.config import Settings
+from trazo_server.store.blob_fs import FilesystemBlobStore
 from trazo_server.store.memory_trace_store import InMemoryTraceStore
 from trazo_server.store.rows import RunRow
 from trazo_server.topics import EVENTS_STREAM
+from trazo_server.workers.store_worker import StoreWorker
 
 _API_KEY = "test-key"
 _NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -428,3 +430,68 @@ def _run_row() -> RunRow:
         tags={},
         totals={},
     )
+
+
+_TOOL_PAYLOAD = {
+    "tool_name": "notify",
+    "args": {"who": None},
+    "result": None,
+    "status": "ok",
+    "latency_ms": 1.0,
+    "side_effect_class": "external",
+}
+_ERROR = {"type": "TimeoutError", "message": "upstream"}
+
+
+@pytest.mark.parametrize(
+    ("kind", "payload"),
+    [
+        ("tool.call", _TOOL_PAYLOAD),
+        ("tool.call", {**_TOOL_PAYLOAD, "status": "error", "error": _ERROR}),
+        (
+            "llm.call",
+            {
+                "provider": "ChatOpenAI",
+                "model": "gpt-4o-mini",
+                "params": {},
+                "messages_in": [],
+                "response": None,
+                "tokens_in": 0,
+                "tokens_out": 0,
+                "cost_usd": 0.0,
+                "latency_ms": 1.0,
+                "error": _ERROR,
+            },
+        ),
+    ],
+    ids=["tool returning None", "failed tool", "failed model"],
+)
+async def test_ingest__a_null_result_is_stored_as_sent(
+    client: TestClient,
+    bus: InMemoryEventBus,
+    trace_store: InMemoryTraceStore,
+    tmp_path: Path,
+    kind: str,
+    payload: dict,
+) -> None:
+    """The API accepted these, then dropped the null on the way to the
+    worker, which rejected the event for the missing field."""
+    await trace_store.upsert_run(_run_row())
+    event = _sample_event(
+        run_id="run_1", kind=kind, payload=payload, fingerprint="sha256:" + "a" * 64
+    )
+    response = client.post(
+        "/v1/ingest/events", json={"events": [event]}, headers=_auth_headers()
+    )
+    assert response.json() == {"accepted": 1, "rejected": []}
+
+    worker = StoreWorker(
+        bus=bus,
+        trace_store=trace_store,
+        blob_store=FilesystemBlobStore(tmp_path / "blobs"),
+        consumer_name="w",
+    )
+    await worker.ensure_group()
+    await worker.poll_once(count=10, block_ms=0)
+
+    assert [row.payload for row in await trace_store.get_events("run_1")] == [payload]
