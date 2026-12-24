@@ -47,19 +47,19 @@ jobs:
           - framework: langgraph
             version: min
             pin: "langgraph==1.2.3 langgraph-checkpoint==4.1.1 langgraph-sdk==0.4.4 langchain-core==1.4.0"
-            tests: tests/test_langgraph_adapter.py tests/test_core_serialization.py
+            tests: tests/test_langgraph_adapter.py tests/test_langgraph_replay.py tests/test_core_serialization.py
           - framework: langgraph
             version: max
             pin: ""
-            tests: tests/test_langgraph_adapter.py tests/test_core_serialization.py
+            tests: tests/test_langgraph_adapter.py tests/test_langgraph_replay.py tests/test_core_serialization.py
           - framework: crewai
             version: min
             pin: "crewai==1.15.0"
-            tests: tests/test_crewai_adapter.py tests/test_crewai_listener_memory.py
+            tests: tests/test_crewai_adapter.py tests/test_crewai_replay.py tests/test_crewai_tool_bodies.py tests/test_crewai_listener_memory.py
           - framework: crewai
             version: max
             pin: ""
-            tests: tests/test_crewai_adapter.py tests/test_crewai_listener_memory.py
+            tests: tests/test_crewai_adapter.py tests/test_crewai_replay.py tests/test_crewai_tool_bodies.py tests/test_crewai_listener_memory.py
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

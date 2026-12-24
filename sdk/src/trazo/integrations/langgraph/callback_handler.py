@@ -21,6 +21,10 @@ against langgraph 0.2.76 / langchain-core 0.3.86, not assumed):
   relying on contextvars persisting across separate callback invocations
   (they don't reliably: separate callbacks are separate calls, not nested
   frames of one call stack).
+- In replay a call is matched when it *starts*, and
+  ``replay_intercept.py`` returns the recorded answer in place of the real
+  call; by the time the ``on_*_end`` callbacks fire there is nothing left
+  to report.
 """
 
 from __future__ import annotations
@@ -41,9 +45,26 @@ from trazo.core.context import (
 )
 from trazo.core.policy import PolicyHook
 from trazo.core.pricing import estimate_cost_usd
-from trazo.core.recorder import Recorder
+from trazo.core.recorder import Recorder, RecorderMode
 from trazo.core.serialization import hash_state, to_json_safe
 from trazo.core.ulid import new_step_id
+from trazo.errors import ReplayNotConfiguredError
+
+
+def without_message_ids(value: Any) -> Any:
+    """``value`` (already JSON-safe) with every LangChain message's ``id``
+    blanked. LangGraph's ``add_messages`` gives each message a random id,
+    which is bookkeeping the model never sees; left in, it made the prompt
+    fingerprint and the state hash of any chat agent different on every
+    run, so no such run could ever replay cleanly."""
+    if isinstance(value, list):
+        return [without_message_ids(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    cleaned = {key: without_message_ids(item) for key, item in value.items()}
+    if "id" in value and "type" in value and "additional_kwargs" in value:
+        cleaned["id"] = None
+    return cleaned
 
 
 @dataclass
@@ -82,6 +103,9 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         self._tool_calls: dict[UUID, _InFlightToolCall] = {}
         self._step_index = 0
         self._armed_for_raise = False
+        # Replay only: recorded answers waiting for replay_intercept.py to
+        # hand them to the call that asked, by LangChain run id.
+        self._answers: dict[UUID, dict[str, Any]] = {}
 
         self.step_count = 0
 
@@ -98,12 +122,51 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         plain writable ``False`` attribute, hence the ``type: ignore`` —
         LangChain only ever reads this attribute, never assigns to it,
         so narrowing it to read-only here is safe in practice) so it's
-        true *only* for the exact instant ``on_tool_start`` is raising a
-        ``PolicyDenied`` — never for the other eight callback methods,
-        which must keep failing silently per AGENTS.md's hard rule (the
-        SDK must never crash the host agent except for
-        ``PolicyDenied``/``ReplayDivergence``)."""
+        true *only* for the exact instant a ``*_start`` callback is raising
+        a ``PolicyDenied`` or a ``ReplayDivergence`` — everything else must
+        keep failing silently per AGENTS.md's hard rule (the SDK must never
+        crash the host agent except for those two)."""
         return self._armed_for_raise
+
+    # ---- replay: answering calls from the recording ----
+
+    @property
+    def is_replaying(self) -> bool:
+        return self._recorder.mode is RecorderMode.REPLAY
+
+    def _match(
+        self, kind: str, inputs: dict[str, Any], run_id: UUID, step: _StepState | None
+    ) -> None:
+        """Look a starting call up in the recording. Raises
+        ``ReplayDivergence`` before anything real can run."""
+        self._armed_for_raise = True
+        self._answers[run_id] = self._emit_boundary(kind, inputs, {}, step=step)
+        self._armed_for_raise = False
+
+    def recorded_answer(self, kind: str, run_id: UUID) -> dict[str, Any]:
+        """The recorded result for the call LangChain knows as ``run_id``."""
+        answer = self._answers.pop(run_id, None)
+        if answer is None:
+            raise self._refuse(kind, {"run_id": str(run_id)})
+        return answer
+
+    def refuse_llm(self, model: str, reason: str) -> Exception:
+        """The error for a model call replay cannot answer."""
+        return self._refuse("llm.call", {"model": model, "reason": reason})
+
+    def _refuse(self, kind: str, detail: dict[str, Any]) -> Exception:
+        if self._recorder.substituter is None:
+            return ReplayNotConfiguredError("replaying without a Substituter")
+        if kind == "llm.call":
+            inputs = {
+                "provider": "unknown",
+                "model": detail.get("model", "unknown"),
+                "params": {},
+                "messages_in": detail,
+            }
+        else:
+            inputs = {"tool_name": "unknown", "args": detail}
+        return self._recorder.substituter.refuse(kind, inputs)
 
     # ---- step boundaries: on_chain_start/on_chain_end filtered to nodes ----
 
@@ -126,7 +189,9 @@ class TrazoCallbackHandler(BaseCallbackHandler):
             return  # nested wrapper chain for a node already being tracked
 
         step_id = new_step_id()
-        before_hash, before_snapshot, before_unhashed = hash_state(inputs)
+        before_hash, before_snapshot, before_unhashed = hash_state(
+            inputs, normalize=without_message_ids
+        )
         step = _StepState(
             step_id=step_id,
             node_name=node_name,
@@ -182,7 +247,9 @@ class TrazoCallbackHandler(BaseCallbackHandler):
     ) -> None:
         self.step_count += 1
         duration_ms = (time.monotonic() - step.started_at) * 1000
-        after_hash, after_snapshot, after_unhashed = hash_state(outputs or {})
+        after_hash, after_snapshot, after_unhashed = hash_state(
+            outputs or {}, normalize=without_message_ids
+        )
         payload: dict[str, Any] = {
             "status": status,
             "state_after_hash": after_hash,
@@ -216,13 +283,33 @@ class TrazoCallbackHandler(BaseCallbackHandler):
             "provider": provider,
             "model": model,
             "params": _extract_params(kwargs),
-            "messages_in": flat_messages,
+            "messages_in": without_message_ids(flat_messages),
         }
+        step = self._find_enclosing_step(parent_run_id)
+        if self.is_replaying:
+            self._match("llm.call", inputs, run_id, step)
+            return
         self._llm_calls[run_id] = _InFlightLlmCall(
-            inputs=inputs,
-            step=self._find_enclosing_step(parent_run_id),
-            started_at=time.monotonic(),
+            inputs=inputs, step=step, started_at=time.monotonic()
         )
+
+    def on_llm_start(
+        self,
+        serialized: dict[str, Any] | None,
+        prompts: list[str],
+        *,
+        run_id: UUID,
+        parent_run_id: UUID | None = None,
+        tags: list[str] | None = None,
+        metadata: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        """Text-completion (non-chat) models, which are not recorded: replay
+        has no answer for one and must not call it."""
+        if self.is_replaying:
+            _provider, model = _provider_and_model(serialized, kwargs)
+            self._armed_for_raise = True
+            raise self.refuse_llm(model, "text-completion models are not recorded")
 
     def on_llm_end(
         self,
@@ -317,14 +404,17 @@ class TrazoCallbackHandler(BaseCallbackHandler):
             )
             self._armed_for_raise = False
 
+        call_inputs = {
+            "tool_name": tool_name,
+            "args": json_safe_args,
+            "side_effect_class": side_effect_class,
+        }
+        step = self._find_enclosing_step(parent_run_id)
+        if self.is_replaying:
+            self._match("tool.call", call_inputs, run_id, step)
+            return
         self._tool_calls[run_id] = _InFlightToolCall(
-            inputs={
-                "tool_name": tool_name,
-                "args": json_safe_args,
-                "side_effect_class": side_effect_class,
-            },
-            step=self._find_enclosing_step(parent_run_id),
-            started_at=time.monotonic(),
+            inputs=call_inputs, step=step, started_at=time.monotonic()
         )
 
     def on_tool_end(
@@ -376,11 +466,11 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         result: dict[str, Any],
         *,
         step: _StepState | None,
-    ) -> None:
+    ) -> dict[str, Any]:
         step_id = step.step_id if step is not None else None
         node_name = step.node_name if step is not None else None
         with optional_step_scope(step_id), optional_agent_scope(node_name):
-            self._recorder.boundary(kind, inputs, lambda: result)
+            return self._recorder.boundary(kind, inputs, lambda: result)
 
 
 def _provider_and_model(

@@ -19,9 +19,10 @@ import langgraph
 from trazo import __version__ as _SDK_VERSION
 from trazo.core.context import get_config, run_scope
 from trazo.core.policy import PolicyHook
-from trazo.core.recorder import Recorder
+from trazo.core.recorder import Recorder, RecorderMode
 from trazo.core.runtime import get_recorder, try_get_policy_hook
 from trazo.core.serialization import to_json_safe
+from trazo.integrations.langgraph import replay_intercept
 from trazo.integrations.langgraph.callback_handler import TrazoCallbackHandler
 
 _LANGGRAPH_VERSION = getattr(langgraph, "__version__", "unknown")
@@ -51,6 +52,8 @@ class InstrumentedGraph:
     ) -> Any:
         recorder = self._recorder_override or get_recorder()
         policy_hook = self._policy_hook_override or try_get_policy_hook()
+        if recorder.mode is RecorderMode.REPLAY:
+            replay_intercept.install()
         run_config = dict(config or {})
         handler = TrazoCallbackHandler(recorder, policy_hook=policy_hook)
         run_config["callbacks"] = [*run_config.get("callbacks", []), handler]

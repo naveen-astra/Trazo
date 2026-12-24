@@ -18,6 +18,7 @@ fidelity impossible to achieve.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from trazo.core.fingerprint import fingerprint_bytes
@@ -74,10 +75,16 @@ def to_json_safe(value: Any) -> Any:
     return serialized
 
 
-def hash_state(state: dict[str, Any]) -> tuple[str, dict[str, Any], list[str]]:
+def hash_state(
+    state: dict[str, Any], *, normalize: Callable[[Any], Any] | None = None
+) -> tuple[str, dict[str, Any], list[str]]:
     """Returns (state_hash, json_safe_snapshot, unhashed_keys). The hash
-    covers only keys that serialized natively — EVENTS.md §4's contract."""
+    covers only keys that serialized natively — EVENTS.md §4's contract.
+    ``normalize`` lets an adapter blank values its framework makes up at
+    random, which no two runs would ever agree on."""
     snapshot, unhashed_keys = serialize_state(state)
+    if normalize is not None:
+        snapshot = normalize(snapshot)
     hashed_view = {k: v for k, v in snapshot.items() if k not in unhashed_keys}
     state_hash = fingerprint_bytes(hashed_view)
     return state_hash, snapshot, unhashed_keys

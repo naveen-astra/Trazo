@@ -38,11 +38,12 @@ from crewai.events.event_bus import crewai_event_bus
 
 from trazo import __version__ as _SDK_VERSION
 from trazo.core.context import get_config, run_scope
-from trazo.core.recorder import Recorder
+from trazo.core.recorder import Recorder, RecorderMode
 from trazo.core.runtime import get_recorder, try_get_policy_hook
 from trazo.core.serialization import to_json_safe
 from trazo.errors import PolicyDenied
 from trazo.integrations.crewai.listener import CrewEventCapture
+from trazo.integrations.crewai.replay_intercept import answered_from_recording
 from trazo.integrations.crewai.tool_bodies import tool_bodies_replaced
 
 if TYPE_CHECKING:
@@ -147,6 +148,15 @@ class InstrumentedCrew:
             status = "ok"
             capture.register()
             try:
+                if (
+                    recorder.mode is RecorderMode.REPLAY
+                    and recorder.substituter is not None
+                ):
+                    # No policy check: nothing real is about to run.
+                    with answered_from_recording(
+                        _crew_tools(self._crew), recorder.substituter
+                    ):
+                        return self._crew.kickoff(inputs=inputs, **kwargs)
                 if policy_hook is None:
                     return self._crew.kickoff(inputs=inputs, **kwargs)
                 with _governed_tools(self._crew, policy_hook, denials):

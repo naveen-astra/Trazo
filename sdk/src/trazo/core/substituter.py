@@ -19,6 +19,7 @@ Maintains one pending-index queue per event kind (seeded from the loaded
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from trazo.core.fingerprint import fingerprint_for
@@ -40,11 +41,37 @@ _INPUT_FIELDS_BY_KIND: dict[str, frozenset[str]] = {
 }
 
 
-def result_from_payload(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
+# The one result field each kind's caller reads unconditionally. The control
+# plane drops null fields when it stores an event, so a tool that returned
+# None comes back with no ``result`` at all; it must replay as None, not as a
+# missing key.
+_RESULT_FIELD_BY_KIND: dict[str, str] = {
+    "llm.call": "response",
+    "tool.call": "result",
+    "memory.read": "results",
+    "human.checkpoint": "response",
+}
+
+# Turns an offloaded field (``{"$blob": sha}``) back into its content.
+BlobResolver = Callable[[Any], Any]
+
+
+def result_from_payload(
+    kind: str,
+    payload: dict[str, Any],
+    *,
+    resolve: BlobResolver | None = None,
+) -> dict[str, Any]:
     """The result-shaped subset of a recorded event's payload — what
     ``execute_fn()`` would have returned, had it actually run."""
     input_fields = _INPUT_FIELDS_BY_KIND.get(kind, frozenset())
-    return {k: v for k, v in payload.items() if k not in input_fields}
+    result = {k: v for k, v in payload.items() if k not in input_fields}
+    result_field = _RESULT_FIELD_BY_KIND.get(kind)
+    if result_field is not None:
+        result.setdefault(result_field, None)
+    if resolve is not None:
+        result = {k: resolve(v) for k, v in result.items()}
+    return result
 
 
 class Substituter:
@@ -59,14 +86,60 @@ class Substituter:
         *,
         mode: str = "strict",
         report: ReplayReport | None = None,
+        resolve_blob: BlobResolver | None = None,
     ) -> None:
         if mode not in ("strict", "lenient"):
             raise ValueError(f"mode must be 'strict' or 'lenient', got {mode!r}")
         self._bundle = bundle
         self._mode = mode
+        self._resolve_blob = resolve_blob
         self.report = report if report is not None else ReplayReport()
         self._pending: dict[str, list[int]] = {}
         self._step_cursor: dict[str, int] = {"step.started": 0, "step.finished": 0}
+
+    @property
+    def bundle(self) -> ReplayBundle:
+        return self._bundle
+
+    @property
+    def mode(self) -> str:
+        return self._mode
+
+    def resolve(self, value: Any) -> Any:
+        """``value``, fetched from the blob store if it was offloaded."""
+        return self._resolve_blob(value) if self._resolve_blob else value
+
+    def sibling(self) -> Substituter:
+        """A fresh substituter over the same recording, with its own cursors
+        and its own report."""
+        return Substituter(
+            self._bundle, mode=self._mode, resolve_blob=self._resolve_blob
+        )
+
+    def recorded_result(self, event: RecordedEvent) -> dict[str, Any]:
+        """What ``event``'s call returned, without consuming it from the
+        cursor: for an adapter that has to answer a call before it can
+        report it (CrewAI's event bus only reports calls afterwards)."""
+        return self._result(event.kind, event)
+
+    def refuse(self, kind: str, inputs: dict[str, Any]) -> ReplayDivergence:
+        """Record, and return for raising, a call that replay has no
+        recorded answer for and will not make for real. Unlike a
+        mismatch this stops ``lenient`` mode too: there is nothing to
+        hand back."""
+        divergence = ReplayDivergence(
+            kind,
+            "unrecorded",
+            DivergenceDetail(
+                expected_seq=None,
+                expected_event_id=None,
+                expected_fingerprint=None,
+                live_fingerprint=fingerprint_for(kind, inputs),
+                live_inputs=inputs,
+            ),
+        )
+        self.report.record_divergence(divergence)
+        return divergence
 
     def _pending_indices(self, kind: str) -> list[int]:
         if kind not in self._pending:
@@ -112,7 +185,7 @@ class Substituter:
                 seq=event.seq,
                 reordered=match_position != 0,
             )
-            return result_from_payload(kind, event.payload)
+            return self._result(kind, event)
 
         return self._diverge(kind, events, pending, live_fp, inputs)
 
@@ -155,4 +228,7 @@ class Substituter:
         if expected is None:
             raise divergence
         pending.pop(0)
-        return result_from_payload(kind, expected.payload)
+        return self._result(kind, expected)
+
+    def _result(self, kind: str, event: RecordedEvent) -> dict[str, Any]:
+        return result_from_payload(kind, event.payload, resolve=self._resolve_blob)

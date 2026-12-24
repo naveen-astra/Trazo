@@ -86,6 +86,15 @@ the adapter records the `PolicyDenied` and re-raises it from `kickoff()`
 when the crew finishes, and `run.finished` carries `status: "error"`.
 Tools CrewAI creates during the run (delegation) are not governed.
 
+## Replay
+
+The event bus can't answer a call either, so a replayed `kickoff()` replaces
+the model classes' `call`/`acall` and the tools' bodies with ones that return
+the recorded results, and refuses the *started* event of anything it is not
+answering (`replay_intercept.py`). Refused, rather than run for real: tools
+found at run time (MCP servers), and CrewAI's own memory (`memory=True`),
+whose reads and writes are recorded but cannot be substituted yet.
+
 ## Known limitations (Phase 3 scope; tracked, not hidden)
 
 - **Sequential and hierarchical processes are tested; `Process.consensual`

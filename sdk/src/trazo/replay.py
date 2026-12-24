@@ -106,8 +106,10 @@ class _NullShipper:
 def _resolve_blob_field(
     value: Any, *, endpoint: str, api_key: str | None, cache_dir: Path
 ) -> Any:
-    """A state snapshot field is either inline JSON or ``{"$blob": sha}``
-    (store_worker.py's offload shape) — resolve the latter lazily."""
+    """A payload field is either inline JSON or ``{"$blob": sha}``
+    (store_worker.py's offload shape, for anything over 32 KB: state
+    snapshots, but also prompts, replies and tool results) — resolve the
+    latter lazily."""
     if isinstance(value, dict) and set(value) == {"$blob"}:
         return json.loads(
             fetch_blob(
@@ -244,8 +246,11 @@ class Session:
             if run_started_events
             else None
         )
+        entry_input = self._resolve(entry_input)
 
-        substituter = Substituter(self.bundle, mode=self.mode)
+        substituter = Substituter(
+            self.bundle, mode=self.mode, resolve_blob=self._resolve
+        )
         replay_recorder = Recorder(
             shipper=_NullShipper(), mode=RecorderMode.REPLAY, substituter=substituter
         )
@@ -254,17 +259,36 @@ class Session:
         )
 
         cutoff = self._step_cutoff_seq(step_index)
+        # Agent code and frameworks routinely catch tool and model errors and
+        # carry on, which would hide the divergence that ``strict`` promises
+        # to stop on. The report saw it either way, so it decides.
+        stopped_by: ReplayDivergence | None = None
         try:
             with config_scope(replay_config), replay_recorder_scope(replay_recorder):
                 entry(entry_input)
         except ReplayDivergence as divergence:
-            expected = divergence.detail.expected_seq
-            if cutoff is None or expected is None or expected <= cutoff:
+            stopped_by = divergence
+        except Exception:
+            if self.mode != "strict" or not substituter.report.divergences:
                 raise
+        if self.mode == "strict" and substituter.report.divergences:
+            stopped_by = substituter.report.divergences[0]
+        if stopped_by is not None:
+            expected = stopped_by.detail.expected_seq
+            if cutoff is None or expected is None or expected <= cutoff:
+                raise stopped_by
 
         if cutoff is None or step_index is None:
             return substituter.report
         return substituter.report.through(seq=cutoff, step_index=step_index)
+
+    def _resolve(self, value: Any) -> Any:
+        return _resolve_blob_field(
+            value,
+            endpoint=self._endpoint,
+            api_key=self._api_key,
+            cache_dir=self._cache_dir,
+        )
 
     def _step_cutoff_seq(self, step_index: int | None) -> int | None:
         """The seq of step ``step_index``'s last recorded event, or

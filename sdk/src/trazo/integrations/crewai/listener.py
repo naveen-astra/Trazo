@@ -108,7 +108,7 @@ _UNKNOWN_TASK = "__no_task__"
 # ToolUsage*Event (crewai.utilities.string_utils.sanitize_tool_name — lowercases
 # and underscores, e.g. "Delegate work to coworker" -> "delegate_work_to_coworker";
 # verified empirically, not the display name from crewai.tools.agent_tools).
-_DELEGATION_TOOL_NAMES = {
+DELEGATION_TOOL_NAMES = {
     sanitize_tool_name("Delegate work to coworker"): "delegation",
     sanitize_tool_name("Ask question to coworker"): "other",
 }
@@ -148,6 +148,33 @@ def _infer_provider(model: str | None) -> str:
         if lowered.startswith(prefix):
             return provider
     return "unknown"
+
+
+def llm_call_inputs(event: LLMCallStartedEvent) -> dict[str, Any]:
+    """An ``llm.call``'s input fields. Shared with ``replay_intercept.py``:
+    a call has to be described the same way recording and replaying it, or
+    their fingerprints never match."""
+    sampling = {
+        "temperature": event.temperature,
+        "top_p": event.top_p,
+        "max_tokens": event.max_tokens,
+    }
+    return {
+        "provider": _infer_provider(event.model),
+        "model": event.model or "unknown",
+        "params": {k: v for k, v in sampling.items() if v is not None},
+        "messages_in": to_json_safe(event.messages),
+    }
+
+
+def tool_call_inputs(tool_name: str, tool_args: dict[str, Any] | str) -> dict[str, Any]:
+    """A ``tool.call``'s input fields; shared like ``llm_call_inputs``."""
+    return {
+        "tool_name": tool_name,
+        "args": to_json_safe(_parse_tool_args(tool_args)),
+        # Conservative default: CrewAI tools don't declare one.
+        "side_effect_class": "external",
+    }
 
 
 @dataclass
@@ -342,22 +369,8 @@ class CrewEventCapture:
     # ---- llm.call ----
 
     def _on_llm_started(self, event: LLMCallStartedEvent) -> None:
-        inputs = {
-            "provider": _infer_provider(event.model),
-            "model": event.model or "unknown",
-            "params": {
-                k: v
-                for k, v in {
-                    "temperature": event.temperature,
-                    "top_p": event.top_p,
-                    "max_tokens": event.max_tokens,
-                }.items()
-                if v is not None
-            },
-            "messages_in": to_json_safe(event.messages),
-        }
         self._pending_llm_calls[event.call_id] = _PendingLlmCall(
-            inputs=inputs,
+            inputs=llm_call_inputs(event),
             task_id=event.task_id or _UNKNOWN_TASK,
             agent_role=event.agent_role,
             started_at=time.monotonic(),
@@ -396,23 +409,19 @@ class CrewEventCapture:
     # ---- tool.call / agent.message (delegation) ----
 
     def _on_tool_started(self, event: ToolUsageStartedEvent) -> None:
-        if event.tool_name in _DELEGATION_TOOL_NAMES:
+        if event.tool_name in DELEGATION_TOOL_NAMES:
             return  # delegation is recorded as agent.message on the *finished* event
-        # side_effect_class: conservative default — CrewAI tools don't declare one.
-        inputs = {
-            "tool_name": event.tool_name,
-            "args": to_json_safe(_parse_tool_args(event.tool_args)),
-            "side_effect_class": "external",
-        }
         task_id = event.task_id or _UNKNOWN_TASK
         self._pending_tool_calls[task_id].append(
             _PendingToolCall(
-                inputs=inputs, agent_role=event.agent_role, started_at=time.monotonic()
+                inputs=tool_call_inputs(event.tool_name, event.tool_args),
+                agent_role=event.agent_role,
+                started_at=time.monotonic(),
             )
         )
 
     def _on_tool_finished(self, event: ToolUsageFinishedEvent) -> None:
-        if event.tool_name in _DELEGATION_TOOL_NAMES:
+        if event.tool_name in DELEGATION_TOOL_NAMES:
             self._emit_agent_message(event)
             return
         task_id = event.task_id or _UNKNOWN_TASK
@@ -431,7 +440,7 @@ class CrewEventCapture:
             self._boundary("tool.call", pending.inputs, result)
 
     def _on_tool_error(self, event: ToolUsageErrorEvent) -> None:
-        if event.tool_name in _DELEGATION_TOOL_NAMES:
+        if event.tool_name in DELEGATION_TOOL_NAMES:
             return
         queue = self._pending_tool_calls.get(event.task_id or _UNKNOWN_TASK)
         if queue:
@@ -439,7 +448,7 @@ class CrewEventCapture:
 
     def _emit_agent_message(self, event: ToolUsageFinishedEvent) -> None:
         args = _parse_tool_args(event.tool_args)
-        message_type = _DELEGATION_TOOL_NAMES.get(event.tool_name, "other")
+        message_type = DELEGATION_TOOL_NAMES.get(event.tool_name, "other")
         content: dict[str, Any] = {
             key: value for key, value in args.items() if key != "coworker"
         }
