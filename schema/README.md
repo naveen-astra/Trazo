@@ -11,7 +11,7 @@ Renames, removals, or semantic changes require a v2 schema and an ADR.
 Contents:
 
 - `trace-event.v1.schema.json` — JSON Schema (2020-12) implementing
-  [EVENTS.md](../EVENTS.md) exactly: the envelope plus one payload
+  the trace event contract: the envelope plus one payload
   definition per event `kind` (§2.1–2.4), selected via `allOf`/`if`/`then`
   on `kind`. Every offloadable field accepts either its inline value or a
   `{"$blob": "sha256:..."}` reference. The four replay-critical boundary

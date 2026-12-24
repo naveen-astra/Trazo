@@ -62,6 +62,8 @@ Thumbs.db
 # benchmark/detection/runner.py and benchmark/fidelity/run_harness.py.
 *.md
 !README.md
+# User documentation, published with the repo.
+!/docs/*.md
 !/SECURITY.md
 !benchmark/detection/results.md
 !benchmark/detection/results-drift-*.md

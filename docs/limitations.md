@@ -1,0 +1,60 @@
+[Documentation](README.md)
+
+# Known limitations
+
+## Replay
+
+- **Unsupported calls.** Trazo refuses to replay these rather than run them for
+  real: text-completion (non-chat) LangChain models, LangChain event streaming,
+  CrewAI tools found at run time (MCP servers), and CrewAI's own memory
+  (`memory=True`).
+- **Failed calls keep only their type and message.** Other details on the
+  exception, such as a response object, are lost. An exception type that is not
+  loaded at replay is raised as a stand-in of the same name. CrewAI model
+  failures all replay as `Exception`.
+- **Failed memory calls are not recorded.** Neither are failed calls in runs
+  recorded with 0.3.0 or earlier. Replaying past one reports a divergence.
+
+## Forking
+
+- **A fork assumes a tool gives the same answer to the same question.** If a tool
+  that ran for real changed something, a later recorded lookup of it is out of
+  date.
+- **In-process memory is incomplete after a real write.** Once a fork really
+  writes to memory, later reads are real too. A store kept in the process lacks
+  what the recorded part of the run had written.
+
+## Detection
+
+- **Expect lower accuracy than the regression corpus shows.** The detectors score
+  100% on it, but it holds only two distinct behaviors per fault, and the
+  detectors were tuned on it. On
+  [96 held-out runs](../benchmark/live/results-qwen2.5-3b.md) with a real model,
+  14 of 15 stuck runs were flagged and none of 24 clean ones.
+- **`thrash` is untested on a real model.** All 15 stuck runs above were loops.
+  `thrash` flags only varied calls that keep returning the identical result, so
+  it misses a tool that fails differently each time.
+- **Goal-drift detection is unproven.** It needs a judge model, and the one tried
+  (Qwen2.5 3B) flagged every run. While it waits for the judge, other detectors
+  on the same worker wait too.
+
+## Policy enforcement
+
+- **CrewAI crews continue after a denial.** CrewAI catches tool exceptions and
+  shows them to the agent. The denied tool never runs, but `kickoff()` raises
+  `PolicyDenied` only once the crew stops.
+- **Tools added to a CrewAI agent mid-run are not governed.** The adapter wraps
+  the tools on the crew's agents and tasks when `kickoff()` starts.
+
+## Security
+
+- **One shared dashboard password.** There are no user accounts, roles, or
+  per-user audit trail. See the [security model](security.md).
+- **Redaction works on key names.** A secret inside free text, such as a prompt
+  or an exception's message, is not caught.
+
+## Sample agents
+
+The demos use scripted model responses by default, so they cost nothing and
+reproduce exactly. Pass `--live` to use a real model, through OpenAI or a local
+Ollama server. See the [demo guide](../demos/_shared/README.md).

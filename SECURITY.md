@@ -6,19 +6,19 @@ Use GitHub's private vulnerability reporting on this repository
 (Security tab, "Report a vulnerability"). Please do not open public issues
 for suspected vulnerabilities.
 
-## Current security posture (pre-release, be aware before deploying)
+## Before you deploy
 
-Trazo is pre-release software with an MVP-honest security model, documented
-in ARCHITECTURE §5 and ADR-009:
+Trazo is pre-1.0. The full [security model](docs/security.md) describes what is
+protected in each mode. In short:
 
-- A single static API key guards ingest and policy endpoints; query and
-  dashboard endpoints are unauthenticated and intended for localhost or a
-  trusted network only.
-- The platform is not multi-tenant-safe. Do not expose the control plane or
-  dashboard to untrusted networks.
+- **Development mode** (`deploy/docker-compose.yml`) leaves the dashboard and
+  read API open and uses default credentials. Keep it on localhost.
+- **Production mode** (`deploy/docker-compose.prod.yml`) adds HTTPS, dashboard
+  sign-in, and generated secrets. Use it for anything reachable from a network.
+- Neither mode is multi-tenant. Everyone who signs in shares one password and
+  can see every run.
 - The SDK redacts configured secret patterns from events before shipping,
   but you remain responsible for what your agents put into prompts, tool
   arguments and exception messages.
 
-Multi-tenant auth, RBAC, and TLS-everywhere are roadmap items (ROADMAP #7),
-not current features.
+User accounts, roles, and single sign-on are planned, not current features.

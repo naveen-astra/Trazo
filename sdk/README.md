@@ -1,13 +1,13 @@
-# trazo (SDK)
+# Trazo Python SDK
 
-The Python SDK that runs inside a user's agent process: recorder, framework
-adapters, policy hook, replay driver, and CLI.
+Records what an AI agent does, replays recorded runs, and checks actions against
+policies before they run. Works with LangGraph, CrewAI, and custom Python agents.
 
-Status: Phase 0 scaffold — installable, versioned, empty. The SDK's
-architecture and public API are specified in [SDK.md](../SDK.md); the event
-contract it emits is [EVENTS.md](../EVENTS.md); replay semantics are
-[REPLAY_ENGINE.md](../REPLAY_ENGINE.md). Implementation begins with
-TRZ-P2-01 (see [TASKS/PHASE_2.md](../TASKS/PHASE_2.md)).
+- [Instrumenting an agent](../docs/instrumentation.md)
+- [Replay and forking](../docs/replay.md)
+- [Configuration](../docs/configuration.md)
+- [Command line](../docs/cli.md)
+- [Event schema](../schema/README.md)
 
 Development:
 
