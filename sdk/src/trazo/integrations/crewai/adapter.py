@@ -11,8 +11,8 @@ LangGraph's node middleware) — this wraps ``Crew.kickoff()`` directly,
 same shape as ``InstrumentedGraph.invoke()``.
 
 Policy enforcement (TRZ-P6-04) governs each tool on the crew's agents and
-tasks: for the duration of ``kickoff()`` every tool's ``_run``/``_arun`` is
-replaced by a wrapper that calls ``PolicyHook.check()`` first, so a denied
+tasks: for the duration of ``kickoff()`` every tool's body is replaced by a
+wrapper (``tool_bodies.py``) that calls ``PolicyHook.check()`` first, so a denied
 call never reaches the tool's body. CrewAI catches tool exceptions and hands
 them back to the agent as text, so a ``PolicyDenied`` raised in the wrapper
 would otherwise vanish; the adapter records it and re-raises it from
@@ -28,9 +28,8 @@ and the workers' model calls are all recorded and delegation is one
 from __future__ import annotations
 
 import contextvars
-import functools
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -44,6 +43,7 @@ from trazo.core.runtime import get_recorder, try_get_policy_hook
 from trazo.core.serialization import to_json_safe
 from trazo.errors import PolicyDenied
 from trazo.integrations.crewai.listener import CrewEventCapture
+from trazo.integrations.crewai.tool_bodies import tool_bodies_replaced
 
 if TYPE_CHECKING:
     from crewai import Crew
@@ -77,17 +77,18 @@ def _policy_args(args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any
 def _governed_tools(
     crew: Crew, policy_hook: PolicyHook, denials: list[PolicyDenied]
 ) -> Iterator[None]:
-    """Puts a policy check in front of every crew tool until exit.
-
-    The wrapper goes on the instance, shadowing the class's ``_run``: CrewAI
-    resolves ``self._run`` when it builds each task's executor and when a
-    tool runs, both inside ``kickoff()``. The check runs in a copy of the
-    kickoff's context so it finds the active run even when CrewAI runs the
-    tool on another thread (``async_execution`` tasks)."""
+    """Puts a policy check in front of every crew tool until exit. The check
+    runs in a copy of the kickoff's context so it finds the active run even
+    when CrewAI runs the tool on another thread (``async_execution``
+    tasks)."""
     run_context = contextvars.copy_context()
-    patched: list[tuple[BaseTool, str]] = []
 
-    def check(tool: BaseTool, args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
+    def governed(
+        tool: BaseTool,
+        original: Callable[..., Any],
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+    ) -> Any:
         try:
             run_context.copy().run(
                 policy_hook.check,
@@ -99,35 +100,10 @@ def _governed_tools(
         except PolicyDenied as exc:
             denials.append(exc)
             raise
+        return original(*args, **kwargs)
 
-    def govern_sync(tool: BaseTool, original: Any) -> Any:
-        @functools.wraps(original)
-        def run(*args: Any, **kwargs: Any) -> Any:
-            check(tool, args, kwargs)
-            return original(*args, **kwargs)
-
-        return run
-
-    def govern_async(tool: BaseTool, original: Any) -> Any:
-        @functools.wraps(original)
-        async def arun(*args: Any, **kwargs: Any) -> Any:
-            check(tool, args, kwargs)
-            return await original(*args, **kwargs)
-
-        return arun
-
-    try:
-        for tool in _crew_tools(crew):
-            for name, govern in (("_run", govern_sync), ("_arun", govern_async)):
-                if name in tool.__dict__ or not callable(getattr(tool, name, None)):
-                    continue
-                # object.__setattr__: pydantic refuses unknown attributes.
-                object.__setattr__(tool, name, govern(tool, getattr(tool, name)))
-                patched.append((tool, name))
+    with tool_bodies_replaced(_crew_tools(crew), governed):
         yield
-    finally:
-        for tool, name in patched:
-            tool.__dict__.pop(name, None)
 
 
 class InstrumentedCrew:

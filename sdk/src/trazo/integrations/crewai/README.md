@@ -72,10 +72,13 @@ the flaky drop/reorder within a handful of runs.
 The event bus can't block anything: its handlers run on a thread pool after
 the tool has been dispatched (see `listener.py`). So `kickoff()` instead
 puts a `PolicyHook.check()` in front of every tool on the crew's agents and
-tasks, by shadowing each tool instance's `_run`/`_arun` for the length of
-the call and restoring them afterwards. CrewAI resolves `self._run` when it
-builds each task's executor and when the tool runs, so both the ReAct and
-native-function-calling paths go through the check.
+tasks, by shadowing each tool instance's body for the length of the call and
+restoring it afterwards (`tool_bodies.py`). The body is `_run`/`_arun` for a
+`BaseTool` subclass and `func` for an `@tool` function, whose `run()` calls
+`func` directly. Both the ReAct and native-function-calling paths go through
+the check, and both are tested. Up to 0.1.1 only `_run`/`_arun` were
+shadowed, so an `@tool` function called through native function calling was
+**not** governed.
 
 CrewAI catches tool exceptions and reports them to the agent as text, so a
 denial doesn't stop the crew by itself. The denied tool's body never runs;
