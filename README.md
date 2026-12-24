@@ -930,7 +930,10 @@ Known limitations, stated explicitly:
   governed.
 - The rule detectors score 100% on the benchmark corpus, but that corpus holds
   only two distinct behaviours per fault and the detectors were tuned on it, so
-  expect less on your own agents. `thrash` in particular only flags varied
+  expect less on your own agents. On 96 held-out runs driven by a real model
+  (Qwen2.5 3B, [results](benchmark/live/results-qwen2.5-3b.md)), 14 of 15 stuck
+  runs were flagged and none of 24 clean ones, but all 15 were loops: `thrash`
+  has not been tested on a real model. It only flags varied
   calls that keep returning the identical result: a tool that fails differently
   each time, or whose results vary, is not caught.
 - Replay cannot answer, and so refuses rather than run for real: text-completion

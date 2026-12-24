@@ -88,6 +88,31 @@ isn't really detecting anything can still look decent on raw recall, which
 is exactly why RQ2/RQ3 report precision, recall, *and* FPR together rather
 than any one number alone.
 
+## A real model, held out
+
+The corpus above is scripted, and the detectors were tuned on it. `live/` is the
+check against that: a LangGraph agent whose every tool call Qwen2.5 3B chose, on
+a wiki it had to search, with faults put into the world around it and never into
+its behaviour. Thresholds were left as shipped.
+
+```bash
+ollama pull qwen2.5:3b
+uv run --project sdk --extra langgraph python benchmark/live/run_live.py
+```
+
+It takes about 20 minutes on a 6 GB laptop GPU, carries on if interrupted, and
+writes `live/results-<model>.md`. The committed run, 96 recordings:
+
+| Question | Result (95% interval) |
+|---|---|
+| Runs replayed exactly, with no real call | 96/96 (96% to 100%) |
+| Stuck runs flagged | 14/15 (70% to 99%) |
+| Clean runs flagged | 0/24 (0% to 14%) |
+
+Every stuck run was a loop caused by lost context. When lookups stopped working
+the model gave up rather than thrash, so `thrash` remains untested on a real
+model.
+
 ## Threats to validity
 
 See RESEARCH.md's own "Threats to validity" section — tracked once,

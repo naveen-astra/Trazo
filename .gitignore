@@ -37,6 +37,8 @@ blobs/
 # benchmark/corpus/failure_index.json (run refs) is committed, never the
 # run payloads themselves (TRZ-P5-02).
 benchmark/corpus/_runs/
+benchmark/live/_runs/
+
 # archive_run.py's local archive index: which runs this machine happens to
 # have archived. Machine-local bookkeeping, not a shared artifact — unlike
 # failure_index.json, which is the corpus definition and is committed.
@@ -64,6 +66,7 @@ Thumbs.db
 !benchmark/detection/results.md
 !benchmark/detection/results-drift-*.md
 !benchmark/fidelity/results.md
+!benchmark/live/results-*.md
 
 # Resumable scoring cache for the optional drift judge (one file per model)
 benchmark/detection/.drift-cache-*.json
