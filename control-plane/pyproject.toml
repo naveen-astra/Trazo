@@ -1,6 +1,6 @@
 [project]
 name = "trazo-server"
-version = "0.3.0"
+version = "0.4.0"
 description = "Trazo control plane: ingest, query, policy, and live-stream APIs"
 readme = "README.md"
 requires-python = ">=3.11"
