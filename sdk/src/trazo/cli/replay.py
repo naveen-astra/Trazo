@@ -1,5 +1,5 @@
-"""``trazo replay <run_id>`` / ``trazo verify <run_id>`` (SDK.md §5,
-REPLAY_ENGINE.md §5-6).
+"""``trazo replay <run_id>`` / ``trazo verify <run_id>`` / ``trazo fork
+<run_id>`` (SDK.md §5, REPLAY_ENGINE.md §5-6, §8).
 
 ``replay`` re-drives a run under the caller's chosen mode and shows
 whatever the Substituter found — including stopping at the first
@@ -8,14 +8,18 @@ strict for a debugging session. ``verify`` always re-drives leniently
 internally (regardless of any one divergence) so it can report the full
 three-metric fidelity picture — boundary fidelity, state fidelity,
 replay overhead — even on a run that doesn't fully match anymore; the
-listed divergences are exactly where it didn't.
+listed divergences are exactly where it didn't. ``fork`` changes one
+recorded result and shows what the agent does next.
 """
 
 from __future__ import annotations
 
+import argparse
+import itertools
 import json as json_module
 import sys
 import time
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -23,8 +27,16 @@ import httpx
 
 from trazo import replay as replay_module
 from trazo.core.bundle_loader import BundleFetchError
+from trazo.core.fork import (
+    DEFAULT_MAX_LIVE_CALLS,
+    ForkCall,
+    ForkNotReachedError,
+    ForkReport,
+    call_name,
+)
 from trazo.core.replay_bundle import ReplayBundle
 from trazo.core.replay_report import ReplayDivergence, ReplayReport
+from trazo.core.substituter import RESULT_FIELD_BY_KIND
 
 _DEFAULT_CACHE_DIR = Path(".trazo/cache")
 _SUBMIT_TIMEOUT_SECONDS = 10.0
@@ -259,3 +271,231 @@ def run_verify(
         print(f"  replay overhead:   {overhead_str}", file=out)
 
     return 0 if not report.divergences else 1
+
+
+_PREVIEW_CHARS = 100
+_FORK_EXIT_CODES = {"finished": 0, "stopped": 0, "error": 1}
+
+
+def _preview(value: Any) -> str:
+    """``value`` on one line, cut to a readable length."""
+    text = value if isinstance(value, str) else json_module.dumps(value, default=str)
+    text = " ".join(text.split())
+    return text if len(text) <= _PREVIEW_CHARS else text[: _PREVIEW_CHARS - 3] + "..."
+
+
+def parse_fork_result(text: str) -> Any:
+    """``--result``: JSON if it is JSON, otherwise the text itself, so both
+    ``--result '{"price": 3}'`` and ``--result "sold out"`` do what they say."""
+    try:
+        return json_module.loads(text)
+    except ValueError:
+        return text
+
+
+def add_fork_arguments(parser: argparse.ArgumentParser) -> None:
+    """The options of ``trazo fork``, shared with the demos' own wrapper."""
+    parser.add_argument(
+        "--at",
+        type=int,
+        metavar="SEQ",
+        help="fork: the recorded call to change; leave out to list them",
+    )
+    parser.add_argument(
+        "--result",
+        help="fork: what that call returns instead, as JSON or plain text",
+    )
+    parser.add_argument(
+        "--live-tool",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="fork: a tool that may run for real after the change (repeatable)",
+    )
+    parser.add_argument(
+        "--live-memory",
+        action="store_true",
+        help="fork: allow real memory reads and writes after the change",
+    )
+    parser.add_argument(
+        "--max-live-calls",
+        type=int,
+        default=DEFAULT_MAX_LIVE_CALLS,
+        help="fork: stop after this many real calls (default %(default)s)",
+    )
+
+
+def fork_options(args: argparse.Namespace) -> dict[str, Any]:
+    """``run_fork``'s keyword arguments, from ``add_fork_arguments``'s."""
+    return {
+        "at": args.at,
+        "result": None if args.result is None else parse_fork_result(args.result),
+        "live_tools": args.live_tool,
+        "live_memory": args.live_memory,
+        "max_live_calls": args.max_live_calls,
+    }
+
+
+def _call_summary(call: ForkCall) -> dict[str, Any]:
+    return {
+        "kind": call.kind,
+        "name": call.name,
+        "source": call.source,
+        "recorded_seq": call.recorded_seq,
+        "inputs": call.inputs,
+        "result": call.result,
+        "error": call.error,
+    }
+
+
+def _fork_summary(report: ForkReport) -> dict[str, Any]:
+    return {
+        "status": report.status,
+        "forked_at": {
+            "seq": report.at.seq,
+            "kind": report.at.kind,
+            "name": call_name(report.at.kind, report.at.payload),
+            "recorded": report.recorded_value,
+            "changed_to": report.new_value,
+        },
+        "calls": [_call_summary(call) for call in report.calls],
+        "dropped": [
+            {
+                "seq": event.seq,
+                "kind": event.kind,
+                "name": call_name(event.kind, event.payload),
+            }
+            for event in report.dropped
+        ],
+        "live_calls": len(report.live_calls),
+        "cost_usd": report.cost_usd,
+        "stopped": str(report.stopped) if report.stopped else None,
+        "error": f"{type(report.error).__name__}: {report.error}"
+        if report.error
+        else None,
+        "output": report.output,
+    }
+
+
+def _asked(inputs: dict[str, Any]) -> Any:
+    """The telling part of a call's inputs: for a chat, the last message."""
+    asked = inputs.get("args", inputs.get("messages_in", inputs))
+    if isinstance(asked, list) and asked and isinstance(asked[-1], dict):
+        return asked[-1].get("content") or asked[-1]
+    return asked
+
+
+def _print_changed_call(call: dict[str, Any], *, out: TextIO) -> None:
+    print(
+        f"  {call['source']:<8} {call['kind']} {call['name']}: "
+        f"{_preview(_asked(call['inputs']))}",
+        file=out,
+    )
+    field = RESULT_FIELD_BY_KIND.get(call["kind"])
+    if call["error"]:
+        print(f"           failed: {_preview(call['error'])}", file=out)
+    elif call["result"] and field in call["result"]:
+        print(f"           -> {_preview(call['result'][field])}", file=out)
+
+
+def _print_fork(summary: dict[str, Any], *, run_id: str, out: TextIO) -> None:
+    at = summary["forked_at"]
+    print(
+        f"run {run_id}, forked at seq {at['seq']} ({at['kind']} {at['name']})", file=out
+    )
+    print(f"  recorded: {_preview(at['recorded'])}", file=out)
+    print(f"  changed:  {_preview(at['changed_to'])}", file=out)
+    print("what the run did from there:", file=out)
+    changed = next(
+        i for i, c in enumerate(summary["calls"]) if c["source"] == "changed"
+    )
+    after = summary["calls"][changed + 1 :]
+    for source, group in itertools.groupby(after, key=lambda call: call["source"]):
+        calls = list(group)
+        if source == "recorded":
+            print(f"  {len(calls)} calls as recorded", file=out)
+            continue
+        for call in calls:
+            _print_changed_call(call, out=out)
+    if not after:
+        print("  nothing more", file=out)
+    if summary["dropped"]:
+        print("recorded, but not done this time:", file=out)
+        for event in summary["dropped"]:
+            print(f"  seq {event['seq']} {event['kind']} {event['name']}", file=out)
+    print(
+        f"{summary['status']}: {summary['live_calls']} real calls, "
+        f"about ${summary['cost_usd']:.4f}",
+        file=out,
+    )
+    for key in ("stopped", "error"):
+        if summary[key]:
+            print(f"  {summary[key]}", file=out)
+    if summary["status"] == "finished":
+        print(f"  output: {_preview(summary['output'])}", file=out)
+
+
+def run_fork(
+    run_id: str,
+    *,
+    at: int | None = None,
+    result: Any = None,
+    live_tools: Collection[str] = (),
+    live_memory: bool = False,
+    max_live_calls: int = DEFAULT_MAX_LIVE_CALLS,
+    endpoint: str,
+    api_key: str | None = None,
+    cache_dir: Path = _DEFAULT_CACHE_DIR,
+    out: TextIO = sys.stdout,
+    as_json: bool = False,
+) -> int:
+    """Fork ``run_id`` at the call recorded at seq ``at``. Without ``at``,
+    list the calls it could be forked at. Returns 0 if the fork ran to an end
+    or stopped at a call it may not make, and 1 if it could not be made or the
+    agent failed."""
+    try:
+        session = replay_module.load(
+            run_id, endpoint=endpoint, api_key=api_key, cache_dir=cache_dir
+        )
+    except BundleFetchError as exc:
+        print(f"trazo fork: {exc}", file=sys.stderr)
+        return 1
+
+    if at is None:
+        for event in session.forkable():
+            print(
+                f"seq {event.seq}  {event.kind} {call_name(event.kind, event.payload)}"
+                f" -> {_preview(session.recorded_value(event))}",
+                file=out,
+            )
+        return 0
+
+    try:
+        report = session.fork(
+            at=at,
+            result=result,
+            live_tools=live_tools,
+            live_memory=live_memory,
+            max_live_calls=max_live_calls,
+        )
+    except (
+        replay_module.NoEntrypointRegisteredError,
+        ForkNotReachedError,
+        ValueError,
+    ) as exc:
+        print(f"trazo fork: {exc}", file=sys.stderr)
+        return 1
+    except ReplayDivergence as exc:
+        print(
+            "trazo fork: the run no longer matches its recording before the "
+            f"forked call, so the change cannot be judged: {exc}",
+            file=sys.stderr,
+        )
+        return 1
+
+    summary = _fork_summary(report)
+    if as_json:
+        print(json_module.dumps(summary, indent=2, default=str), file=out)
+    else:
+        _print_fork(summary, run_id=run_id, out=out)
+    return _FORK_EXIT_CODES[report.status]

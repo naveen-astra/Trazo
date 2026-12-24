@@ -29,6 +29,7 @@ its logs claim it did.
 - [Quickstart](#quickstart)
 - [Instrumenting your own agent](#instrumenting-your-own-agent)
 - [Replaying and verifying a run](#replaying-and-verifying-a-run)
+- [Forking a run](#forking-a-run)
 - [Writing policies](#writing-policies)
 - [Failure detection](#failure-detection)
 - [Configuration reference](#configuration-reference)
@@ -434,6 +435,53 @@ produced an arbitrary run.
 divergence and continues, which is what you want when diagnosing an unknown
 failure.
 
+## Forking a run
+
+A fork asks "what would the agent have done if this call had returned something
+else?". It replays a recorded run up to one call, returns your result there
+instead of the recorded one, and lets the agent carry on.
+
+```python
+session = replay.load("run_01M2TAPDR...")
+
+for event in session.forkable():
+    print(event.seq, event.kind, session.recorded_value(event))
+
+fork = session.fork(at=5, result="No results found.", live_tools=["web_search"])
+
+fork.status  # finished, stopped or error
+fork.output  # what the entrypoint returned
+fork.live_calls  # what was really called
+fork.dropped  # what the recorded run did and this one did not
+```
+
+It needs a registered entrypoint, like any replay. The demo wrappers do the same
+from the command line; without `--at` they list the calls:
+
+```bash
+uv run --project sdk --extra langgraph --extra demos \
+    python demos/research-assistant/replay_entrypoint.py run_01M2TAPDR... \
+    --mode fork --at 5 --result "No results found." --live-memory
+```
+
+After the changed call:
+
+- **A call whose inputs did not change gets its recorded answer.** Differences
+  between the two runs then come from your change, not from a model sampling
+  differently the second time.
+- **Any other model call is real**, and costs what it costs. `max_live_calls`
+  (default 50) bounds a run that goes round in circles.
+- **Any other tool or memory call stops the fork**, unless you allowed it with
+  `live_tools` or `live_memory`. `fork.stopped` then says what the agent was about
+  to do, which is often the answer you were after. Policies still apply to a tool
+  that runs for real.
+
+A fork is one possible continuation, not a prediction of what the agent usually
+does. Nothing is sent to the control plane; the result exists only in the
+returned report. If the run no longer matches its recording *before* the changed
+call, `fork()` raises `ReplayDivergence`, because the comparison would mean
+nothing.
+
 ## Writing policies
 
 Policies are Rego files mounted read-only into the OPA sidecar from
@@ -684,14 +732,16 @@ subcommand.
 | `trazo tail <run_id>` | Stream one run's events live |
 | `trazo replay <run_id> [--step N] [--mode strict\|lenient] [--json]` | Re-drive a recorded run under a registered entrypoint |
 | `trazo verify <run_id> [--json] [--no-submit]` | Fidelity report: boundary, state, overhead |
+| `trazo fork <run_id>` | List the calls a run can be forked at |
+| `trazo fork <run_id> --at SEQ --result VALUE [--live-tool NAME] [--live-memory] [--max-live-calls N] [--json]` | Change one recorded result and carry on from there |
 
 ```bash
 trazo --endpoint http://localhost:8420 doctor
 trazo --endpoint http://localhost:8420 tail run_01M2TAPDR...
 ```
 
-`replay` and `verify` require a registered entrypoint in the same process — see
-[Replaying and verifying a run](#replaying-and-verifying-a-run).
+`replay`, `verify` and `fork --at` require a registered entrypoint in the same
+process — see [Replaying and verifying a run](#replaying-and-verifying-a-run).
 
 ## Repository layout
 
@@ -854,7 +904,7 @@ suites, working end to end against a live stack.
 | LangGraph adapter | Complete |
 | CrewAI adapter | Complete: tracing, plus inline policy enforcement on the crew's agent and task tools |
 | Ingestion pipeline | Complete: HTTP to Redis Streams to PostgreSQL |
-| Replay engine | Complete: record-and-substitute, divergence detection, fidelity harness |
+| Replay engine | Complete: record-and-substitute, divergence detection, fidelity harness, forking (SDK and command line; not in the dashboard) |
 | Failure detection | Complete: three rule-based detectors, scored against a 300-run labeled corpus. Goal drift: opt-in judge built and tested, no judge model validated yet |
 | Policy engine | Complete: synchronous inline enforcement via OPA |
 | Dashboard | Complete: timeline, flow graph, memory inspector, replay stepper, incidents, policy log, settings |
@@ -881,6 +931,11 @@ Known limitations, stated explicitly:
   run time (MCP servers), and CrewAI's own memory (`memory=True`). A tool call
   that raised an error is not recorded, so replaying past one reports a
   divergence.
+- A fork assumes a tool asked the same question gives the same answer. If a tool
+  that ran for real changed something, a later recorded lookup of it is out of
+  date. Trazo's own memory calls are handled: once a fork really writes, later
+  reads are real too, though a store kept in the process lacks what the recorded
+  part of the run had written.
 - Goal-drift detection is built but unproven: it needs a judge model, and the
   one tried (Qwen2.5 3B) flagged every run, so no model is recommended yet.
   While it runs it waits on the judge, so a slow judge delays other detectors on
@@ -898,19 +953,17 @@ speculation.
 
 1. **AutoGen adapter** — third framework; tests the generality of the adapter
    contract.
-2. **Replay forking** — mutate one recorded boundary result and continue live
-   from that point. The bundle format already supports it.
-3. **TypeScript SDK** — after the Python adapter contract survives three
+2. **TypeScript SDK** — after the Python adapter contract survives three
    frameworks unchanged.
-4. **Kafka event bus** — when measured ingest exceeds what a single Redis stream
+3. **Kafka event bus** — when measured ingest exceeds what a single Redis stream
    handles comfortably. The interface already exists.
-5. **Column-store analytics** — when dashboard aggregates outgrow PostgreSQL.
+4. **Column-store analytics** — when dashboard aggregates outgrow PostgreSQL.
    The `TraceStore` seam already exists.
-6. **OpenTelemetry exporter** — map events to GenAI-semconv spans so Trazo data
+5. **OpenTelemetry exporter** — map events to GenAI-semconv spans so Trazo data
    is visible in existing Grafana and Jaeger installations.
-7. **Authentication and authorization** — per-project API keys, then SSO, then
+6. **Authentication and authorization** — per-project API keys, then SSO, then
    RBAC. `project_id` is already on every row.
-8. **Auto-pause escalation** — a policy `escalate` decision suspends the run
+7. **Auto-pause escalation** — a policy `escalate` decision suspends the run
    pending human approval. Requires framework-side pause hooks per adapter.
 
 Explicit non-goals: an evaluation and quality-scoring platform, prompt

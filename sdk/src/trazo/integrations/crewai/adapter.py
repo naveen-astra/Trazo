@@ -30,7 +30,7 @@ from __future__ import annotations
 import contextvars
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from typing import TYPE_CHECKING, Any
 
 import crewai
@@ -43,7 +43,10 @@ from trazo.core.runtime import get_recorder, try_get_policy_hook
 from trazo.core.serialization import to_json_safe
 from trazo.errors import PolicyDenied
 from trazo.integrations.crewai.listener import CrewEventCapture
-from trazo.integrations.crewai.replay_intercept import answered_from_recording
+from trazo.integrations.crewai.replay_intercept import (
+    PolicyCheck,
+    answered_from_recording,
+)
 from trazo.integrations.crewai.tool_bodies import tool_bodies_replaced
 
 if TYPE_CHECKING:
@@ -74,22 +77,14 @@ def _policy_args(args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any
     return safe if isinstance(safe, dict) else {}
 
 
-@contextmanager
-def _governed_tools(
-    crew: Crew, policy_hook: PolicyHook, denials: list[PolicyDenied]
-) -> Iterator[None]:
-    """Puts a policy check in front of every crew tool until exit. The check
+def _policy_check(policy_hook: PolicyHook, denials: list[PolicyDenied]) -> PolicyCheck:
+    """A check to put in front of a tool, which also notes each denial. It
     runs in a copy of the kickoff's context so it finds the active run even
     when CrewAI runs the tool on another thread (``async_execution``
     tasks)."""
     run_context = contextvars.copy_context()
 
-    def governed(
-        tool: BaseTool,
-        original: Callable[..., Any],
-        args: tuple[Any, ...],
-        kwargs: dict[str, Any],
-    ) -> Any:
+    def check(tool: BaseTool, args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
         try:
             run_context.copy().run(
                 policy_hook.check,
@@ -101,6 +96,21 @@ def _governed_tools(
         except PolicyDenied as exc:
             denials.append(exc)
             raise
+
+    return check
+
+
+@contextmanager
+def _governed_tools(crew: Crew, check: PolicyCheck) -> Iterator[None]:
+    """Puts a policy check in front of every crew tool until exit."""
+
+    def governed(
+        tool: BaseTool,
+        original: Callable[..., Any],
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+    ) -> Any:
+        check(tool, args, kwargs)
         return original(*args, **kwargs)
 
     with tool_bodies_replaced(_crew_tools(crew), governed):
@@ -148,18 +158,22 @@ class InstrumentedCrew:
             status = "ok"
             capture.register()
             try:
+                check = _policy_check(policy_hook, denials) if policy_hook else None
+                guard: AbstractContextManager[None] = nullcontext()
                 if (
                     recorder.mode is RecorderMode.REPLAY
                     and recorder.substituter is not None
                 ):
-                    # No policy check: nothing real is about to run.
-                    with answered_from_recording(
-                        _crew_tools(self._crew), recorder.substituter
-                    ):
-                        return self._crew.kickoff(inputs=inputs, **kwargs)
-                if policy_hook is None:
-                    return self._crew.kickoff(inputs=inputs, **kwargs)
-                with _governed_tools(self._crew, policy_hook, denials):
+                    # Policy is only asked about a tool that a fork really
+                    # runs; an answered one does nothing.
+                    guard = answered_from_recording(
+                        _crew_tools(self._crew),
+                        recorder.substituter,
+                        check_policy=check,
+                    )
+                elif check is not None:
+                    guard = _governed_tools(self._crew, check)
+                with guard:
                     result = self._crew.kickoff(inputs=inputs, **kwargs)
                 if denials:
                     # The blocked tool never ran; CrewAI only told the agent.

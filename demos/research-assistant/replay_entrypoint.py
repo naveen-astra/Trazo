@@ -12,7 +12,8 @@ interpreter, which would collide in ``sys.modules``.
 The default ``--mode verify`` prints ``trazo verify``'s fidelity report;
 ``strict``/``lenient`` re-drive like ``trazo replay``. Both delegate to
 ``trazo.cli.replay`` directly rather than shelling out to the ``trazo``
-console script, so this stays one process. A run recorded live replays
+console script, so this stays one process. ``--mode fork`` changes one
+recorded result and carries on from there. A run recorded live replays
 with no extra settings: its model labels are read from the recording
 (``demos/_shared/replay_cli.py``).
 """

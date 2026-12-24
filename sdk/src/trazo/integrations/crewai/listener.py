@@ -92,6 +92,7 @@ from crewai.events.types.tool_usage_events import (
 from crewai.utilities.string_utils import sanitize_tool_name
 
 from trazo.core.context import optional_agent_scope, optional_step_scope
+from trazo.core.fork import ForkSubstituter
 from trazo.core.pricing import estimate_cost_usd
 from trazo.core.recorder import Recorder
 from trazo.core.serialization import hash_state, to_json_safe
@@ -164,6 +165,25 @@ def llm_call_inputs(event: LLMCallStartedEvent) -> dict[str, Any]:
         "model": event.model or "unknown",
         "params": {k: v for k, v in sampling.items() if v is not None},
         "messages_in": to_json_safe(event.messages),
+    }
+
+
+def llm_call_usage(
+    inputs: dict[str, Any], event: LLMCallCompletedEvent
+) -> dict[str, Any]:
+    """Tokens and estimated cost of a completed ``llm.call``."""
+    usage = event.usage or {}
+    tokens_in = int(usage.get("prompt_tokens", 0) or 0)
+    tokens_out = int(usage.get("completion_tokens", 0) or 0)
+    return {
+        "tokens_in": tokens_in,
+        "tokens_out": tokens_out,
+        "cost_usd": estimate_cost_usd(
+            provider=inputs.get("provider"),
+            model=inputs.get("model"),
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+        ),
     }
 
 
@@ -314,7 +334,12 @@ class CrewEventCapture:
     def _boundary(
         self, kind: str, inputs: dict[str, Any], result: dict[str, Any]
     ) -> None:
-        self._recorder.boundary(kind, inputs, lambda: result)
+        fork = self._recorder.substituter
+        if isinstance(fork, ForkSubstituter):
+            # Already settled, before the call (replay_intercept.py).
+            fork.observe(kind, inputs)
+        else:
+            self._recorder.boundary(kind, inputs, lambda: result)
         self.event_count += 1
 
     # ---- step.started / step.finished (task lifecycle) ----
@@ -380,20 +405,9 @@ class CrewEventCapture:
         pending = self._pending_llm_calls.pop(event.call_id, None)
         if pending is None:
             return
-        usage = event.usage or {}
-        tokens_in = int(usage.get("prompt_tokens", 0) or 0)
-        tokens_out = int(usage.get("completion_tokens", 0) or 0)
-
         result = {
             "response": to_json_safe(event.response),
-            "tokens_in": tokens_in,
-            "tokens_out": tokens_out,
-            "cost_usd": estimate_cost_usd(
-                provider=pending.inputs.get("provider"),
-                model=pending.inputs.get("model"),
-                tokens_in=tokens_in,
-                tokens_out=tokens_out,
-            ),
+            **llm_call_usage(pending.inputs, event),
             "latency_ms": (time.monotonic() - pending.started_at) * 1000,
         }
         step = self._steps.get(pending.task_id)

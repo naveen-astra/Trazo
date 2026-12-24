@@ -1,5 +1,6 @@
 """``trazo`` CLI entry point (TRZ-P2-08, replay/verify added TRZ-P4-06):
-argparse dispatcher for ``tail``, ``doctor``, ``replay``, and ``verify``.
+argparse dispatcher for ``tail``, ``doctor``, ``replay``, ``verify`` and
+``fork``.
 Registered as the ``trazo`` console script (pyproject.toml
 ``[project.scripts]``).
 """
@@ -12,7 +13,13 @@ import sys
 from collections.abc import Sequence
 
 from trazo.cli.doctor import run_doctor
-from trazo.cli.replay import run_replay, run_verify
+from trazo.cli.replay import (
+    add_fork_arguments,
+    fork_options,
+    run_fork,
+    run_replay,
+    run_verify,
+)
 from trazo.cli.tail import tail_run
 
 _DEFAULT_ENDPOINT = "http://localhost:8420"
@@ -59,6 +66,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="don't persist the report to the control plane (local-only check)",
     )
 
+    fork_parser = subparsers.add_parser(
+        "fork", help="change one recorded result and see what the agent does next"
+    )
+    fork_parser.add_argument("run_id")
+    add_fork_arguments(fork_parser)
+    fork_parser.add_argument("--json", action="store_true", dest="as_json")
+
     return parser
 
 
@@ -93,6 +107,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             api_key=os.environ.get("TRAZO_API_KEY"),
             as_json=args.as_json,
             submit=args.submit,
+        )
+
+    if args.command == "fork":
+        if (args.at is None) != (args.result is None):
+            parser.error("--at and --result go together")
+        return run_fork(
+            args.run_id,
+            endpoint=args.endpoint,
+            api_key=os.environ.get("TRAZO_API_KEY"),
+            as_json=args.as_json,
+            **fork_options(args),
         )
 
     return run_doctor(endpoint=args.endpoint)

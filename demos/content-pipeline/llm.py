@@ -53,9 +53,7 @@ LIVE = os.environ.get("TRAZO_DEMO_LIVE") == "1"
 _, TRACE_MODEL = trace_labels(live=LIVE)
 
 # Overridable so a live run can record somewhere other than the demo's own
-# cassette, which fixture mode (and therefore CI) replays. Replaying a
-# live run needs the same path: CrewAI really calls the LLM during replay,
-# and fixture mode answers from this cassette.
+# cassette, which fixture mode (and therefore CI) replays.
 _CASSETTE_PATH = Path(
     os.environ.get(
         "TRAZO_DEMO_CASSETTE", Path(__file__).resolve().parent / "cassette.json"

@@ -95,6 +95,10 @@ answering (`replay_intercept.py`). Refused, rather than run for real: tools
 found at run time (MCP servers), and CrewAI's own memory (`memory=True`),
 whose reads and writes are recorded but cannot be substituted yet.
 
+A fork (`trazo.replay`'s `Session.fork()`) uses the same interception to let a
+call through once it is past the changed one. A tool that runs for real is put to
+policy first, and a denial ends the fork.
+
 ## Known limitations (Phase 3 scope; tracked, not hidden)
 
 - **Sequential and hierarchical processes are tested; `Process.consensual`

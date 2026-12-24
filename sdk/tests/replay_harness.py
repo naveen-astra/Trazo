@@ -9,6 +9,7 @@ from typing import Any
 
 from trazo import replay
 from trazo.core.context import SdkConfig, config_scope
+from trazo.core.fork import ForkReport
 from trazo.core.recorder import Recorder
 from trazo.core.replay_bundle import RecordedEvent, ReplayBundle
 from trazo.core.runtime import replay_recorder_scope
@@ -77,3 +78,21 @@ def replayed(
     finally:
         replay._reset_entrypoints_for_tests()
     return returned["value"], report
+
+
+def seq_of(events: list[dict[str, Any]], kind: str, nth: int = 0) -> int:
+    return int([e["seq"] for e in events if e["kind"] == kind][nth])
+
+
+def forked(
+    events: list[dict[str, Any]],
+    framework: str,
+    run: Callable[[Any], Any],
+    **fork: Any,
+) -> ForkReport:
+    replay._reset_entrypoints_for_tests()
+    try:
+        replay.entrypoint(run, framework=framework)
+        return replay.Session(bundle_of(events, framework)).fork(**fork)
+    finally:
+        replay._reset_entrypoints_for_tests()

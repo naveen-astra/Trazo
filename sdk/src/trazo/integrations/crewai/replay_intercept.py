@@ -18,6 +18,11 @@ For the length of a replayed ``kickoff()``:
 
 The listener still does all the accounting, from the events, exactly as it
 does when recording; this module only decides what a call returns.
+
+A fork (``core/fork.py``) is the one case where a call may be made for real,
+after the forked one: the fork decides that here, before the call, and keeps
+its own accounts, because by the time the listener hears of a call it is too
+late to stop it.
 """
 
 from __future__ import annotations
@@ -26,12 +31,16 @@ import contextvars
 import functools
 import inspect
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from crewai.events.event_bus import crewai_event_bus
-from crewai.events.types.llm_events import LLMCallStartedEvent, LLMCallType
+from crewai.events.types.llm_events import (
+    LLMCallCompletedEvent,
+    LLMCallStartedEvent,
+    LLMCallType,
+)
 from crewai.events.types.memory_events import (
     MemoryQueryStartedEvent,
     MemorySaveStartedEvent,
@@ -42,13 +51,16 @@ from crewai.utilities.i18n import I18N_DEFAULT
 from crewai.utilities.serialization import to_serializable
 from crewai.utilities.string_utils import sanitize_tool_name
 
+from trazo.core.fork import ForkCall, ForkSubstituter
 from trazo.core.replay_bundle import RecordedEvent
 from trazo.core.replay_report import ReplayDivergence
 from trazo.core.serialization import to_json_safe
 from trazo.core.substituter import Substituter
+from trazo.errors import PolicyDenied
 from trazo.integrations.crewai.listener import (
     DELEGATION_TOOL_NAMES,
     llm_call_inputs,
+    llm_call_usage,
     tool_call_inputs,
 )
 from trazo.integrations.crewai.tool_bodies import tool_bodies_replaced
@@ -59,6 +71,13 @@ if TYPE_CHECKING:
 _answering: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "trazo_crewai_answering", default=False
 )
+# The model call a fork is making for real in this context, if any.
+_live_model_call: contextvars.ContextVar[ForkCall | None] = contextvars.ContextVar(
+    "trazo_crewai_live_model_call", default=None
+)
+
+# Raises PolicyDenied if a tool may not be called with these arguments.
+PolicyCheck = Callable[["BaseTool", tuple[Any, ...], dict[str, Any]], None]
 
 
 class _ModelAnswers:
@@ -70,12 +89,13 @@ class _ModelAnswers:
         self._private = substituter.sibling()
         self._lock = threading.Lock()
 
-    def answer(self, inputs: dict[str, Any]) -> dict[str, Any]:
+    def answer(self, inputs: dict[str, Any]) -> dict[str, Any] | ForkCall:
         try:
             with self._lock:
-                return self._private.substitute("llm.call", inputs)
+                return self._private.answer("llm.call", inputs)
         except ReplayDivergence as divergence:
-            self._public.report.record_divergence(divergence)
+            if self._private is not self._public:
+                self._public.report.record_divergence(divergence)
             raise
 
 
@@ -91,7 +111,20 @@ class _ToolAnswers:
         return self._substituter.resolve(event.payload.get("args", {}))
 
     def answer(self, tool: BaseTool, args: dict[str, Any]) -> Any:
+        """The tool's recorded result, or a ``ForkCall`` to run it for."""
         name = sanitize_tool_name(tool.name)
+        if isinstance(self._substituter, ForkSubstituter):
+            chosen = self._substituter.choose(
+                "tool.call",
+                tool_call_inputs(name, args),
+                lambda event: (
+                    event.payload.get("tool_name") == name
+                    and self._same(tool, event, args)
+                ),
+            )
+            if isinstance(chosen, ForkCall):
+                return chosen
+            return _without_format_reminder(chosen["result"])
         with self._lock:
             calls = [
                 event
@@ -172,6 +205,7 @@ def _bound_arguments(original: Any, args: Any, kwargs: Any) -> dict[str, Any]:
 def _answer_model_call(
     models: _ModelAnswers, llm: BaseLLM, args: Any, kwargs: Any
 ) -> Any:
+    """The recorded reply, or a ``ForkCall`` to make this call for."""
     call = _bound_arguments(BaseLLM.call, (llm, *args), kwargs)
     messages = call.get("messages")
     recorded = models.answer(
@@ -186,6 +220,8 @@ def _answer_model_call(
             )
         )
     )
+    if isinstance(recorded, ForkCall):
+        return recorded
     context = {k: call.get(k) for k in ("from_task", "from_agent")}
     token = _answering.set(True)
     try:
@@ -208,6 +244,60 @@ def _answer_model_call(
     if response_model is not None and isinstance(response, dict):
         return response_model.model_validate(response)
     return response
+
+
+@contextmanager
+def _making_model_call(call: ForkCall) -> Iterator[None]:
+    """Lets the events of one real model call through, and reads its reply
+    and token counts off them."""
+    answering = _answering.set(True)
+    live = _live_model_call.set(call)
+    try:
+        yield
+    except Exception as exc:
+        call.fail(exc)
+        raise
+    finally:
+        _live_model_call.reset(live)
+        _answering.reset(answering)
+
+
+def _run_tool_for_real(
+    call: ForkCall,
+    body: Callable[[], Any],
+    check: Callable[[], None],
+    on_denied: Callable[[ForkCall, PolicyDenied], None],
+) -> Any:
+    try:
+        check()
+    except PolicyDenied as exc:
+        on_denied(call, exc)
+        raise
+
+    async def finish_later(pending: Awaitable[Any]) -> Any:
+        try:
+            result = await pending
+        except Exception as exc:
+            call.fail(exc)
+            raise
+        call.finish({"result": to_json_safe(result)})
+        return result
+
+    # A model the tool itself calls is a call of its own.
+    answering = _answering.set(False)
+    live = _live_model_call.set(None)
+    try:
+        result = body()
+    except Exception as exc:
+        call.fail(exc)
+        raise
+    finally:
+        _live_model_call.reset(live)
+        _answering.reset(answering)
+    if inspect.isawaitable(result):
+        return finish_later(result)
+    call.finish({"result": to_json_safe(result)})
+    return result
 
 
 def _guarded_emit(
@@ -236,6 +326,10 @@ def _guarded_emit(
                     "value": to_json_safe(event.value),
                 },
             )
+        live = _live_model_call.get()
+        if live is not None and isinstance(event, LLMCallCompletedEvent):
+            response = {"response": to_json_safe(event.response)}
+            live.finish({**response, **llm_call_usage(live.inputs, event)})
         return original(source, event, *args, **kwargs)
 
     return emit
@@ -243,10 +337,14 @@ def _guarded_emit(
 
 @contextmanager
 def answered_from_recording(
-    tools: list[BaseTool], substituter: Substituter
+    tools: list[BaseTool],
+    substituter: Substituter,
+    *,
+    check_policy: PolicyCheck | None = None,
 ) -> Iterator[None]:
     """Nothing the crew does reaches a real model, tool or memory store
-    until exit."""
+    until exit, except what a fork decides to let through. A tool that
+    really runs is put to ``check_policy`` first."""
     models = _ModelAnswers(substituter)
     tool_answers = _ToolAnswers(substituter)
     patched_models: list[tuple[type[BaseLLM], str, Any]] = []
@@ -254,14 +352,26 @@ def answered_from_recording(
     def answer_sync(original: Any) -> Any:
         @functools.wraps(original)
         def call(self: BaseLLM, *args: Any, **kwargs: Any) -> Any:
-            return _answer_model_call(models, self, args, kwargs)
+            if _answering.get():  # super().call() within a real call
+                return original(self, *args, **kwargs)
+            answer = _answer_model_call(models, self, args, kwargs)
+            if not isinstance(answer, ForkCall):
+                return answer
+            with _making_model_call(answer):
+                return original(self, *args, **kwargs)
 
         return call
 
     def answer_async(original: Any) -> Any:
         @functools.wraps(original)
         async def acall(self: BaseLLM, *args: Any, **kwargs: Any) -> Any:
-            return _answer_model_call(models, self, args, kwargs)
+            if _answering.get():
+                return await original(self, *args, **kwargs)
+            answer = _answer_model_call(models, self, args, kwargs)
+            if not isinstance(answer, ForkCall):
+                return answer
+            with _making_model_call(answer):
+                return await original(self, *args, **kwargs)
 
         return acall
 
@@ -272,7 +382,16 @@ def answered_from_recording(
         kwargs: dict[str, Any],
     ) -> Any:
         named = to_json_safe(_bound_arguments(original, args, kwargs))
-        return tool_answers.answer(tool, named)
+        answer = tool_answers.answer(tool, named)
+        if not isinstance(answer, ForkCall):
+            return answer
+        assert isinstance(substituter, ForkSubstituter)
+        return _run_tool_for_real(
+            answer,
+            lambda: original(*args, **kwargs),
+            lambda: check_policy(tool, args, kwargs) if check_policy else None,
+            substituter.deny,
+        )
 
     had_own_emit = "emit" in crewai_event_bus.__dict__
     original_emit = crewai_event_bus.emit

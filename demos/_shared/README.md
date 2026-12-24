@@ -58,9 +58,13 @@ fingerprint and replay never calls the model, so each demo's
 `replay_entrypoint.py` reads them from the recorded run before loading
 the demo (`replay_cli.py`); nothing needs setting to replay a live run.
 `TRAZO_DEMO_TRACE_PROVIDER`/`TRAZO_DEMO_TRACE_MODEL` force them by hand.
-The content pipeline is the exception for one setting: CrewAI really
-calls the LLM during replay, answered from the cassette, so replay a
-live run with the same `TRAZO_DEMO_CASSETTE` it recorded to.
+
+`replay_entrypoint.py --mode fork` changes one recorded result and carries
+on from there. The model calls that follow run on the fixtures by default,
+which know nothing of the change. For a real answer, fork a run that was
+recorded with `--live`, and set `TRAZO_DEMO_LIVE=1` and the two variables
+above. Set `TRAZO_DEMO_CASSETTE` too, or the new completions are saved to
+the demo's own cassette.
 
 Verified on 2026-10-25 against Ollama 0.40 serving Qwen2.5 3B on a 6 GB
 laptop GPU, both replayed at 100% boundary and state fidelity with no

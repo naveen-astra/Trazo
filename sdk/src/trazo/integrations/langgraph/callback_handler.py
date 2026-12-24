@@ -43,6 +43,7 @@ from trazo.core.context import (
     optional_step_scope,
     step_scope,
 )
+from trazo.core.fork import ForkCall
 from trazo.core.policy import PolicyHook
 from trazo.core.pricing import estimate_cost_usd
 from trazo.core.recorder import Recorder, RecorderMode
@@ -106,6 +107,8 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         # Replay only: recorded answers waiting for replay_intercept.py to
         # hand them to the call that asked, by LangChain run id.
         self._answers: dict[UUID, dict[str, Any]] = {}
+        # Forks only: calls that are being made for real.
+        self._live: dict[UUID, ForkCall] = {}
 
         self.step_count = 0
 
@@ -134,14 +137,25 @@ class TrazoCallbackHandler(BaseCallbackHandler):
     def is_replaying(self) -> bool:
         return self._recorder.mode is RecorderMode.REPLAY
 
-    def _match(
-        self, kind: str, inputs: dict[str, Any], run_id: UUID, step: _StepState | None
-    ) -> None:
-        """Look a starting call up in the recording. Raises
-        ``ReplayDivergence`` before anything real can run."""
+    def _match(self, kind: str, inputs: dict[str, Any], run_id: UUID) -> bool:
+        """Look a starting call up in the recording. True if it has an
+        answer; False if a fork is to make it for real. Raises
+        ``ReplayDivergence`` or ``ForkStopped`` before anything real can
+        run."""
         self._armed_for_raise = True
-        self._answers[run_id] = self._emit_boundary(kind, inputs, {}, step=step)
+        if self._recorder.substituter is None:
+            raise ReplayNotConfiguredError("replaying without a Substituter")
+        answer = self._recorder.substituter.answer(kind, inputs)
         self._armed_for_raise = False
+        if isinstance(answer, ForkCall):
+            self._live[run_id] = answer
+            return False
+        self._answers[run_id] = answer
+        return True
+
+    def is_live(self, run_id: UUID) -> bool:
+        """Whether a fork is making this call for real."""
+        return run_id in self._live
 
     def recorded_answer(self, kind: str, run_id: UUID) -> dict[str, Any]:
         """The recorded result for the call LangChain knows as ``run_id``."""
@@ -286,8 +300,7 @@ class TrazoCallbackHandler(BaseCallbackHandler):
             "messages_in": without_message_ids(flat_messages),
         }
         step = self._find_enclosing_step(parent_run_id)
-        if self.is_replaying:
-            self._match("llm.call", inputs, run_id, step)
+        if self.is_replaying and self._match("llm.call", inputs, run_id):
             return
         self._llm_calls[run_id] = _InFlightLlmCall(
             inputs=inputs, step=step, started_at=time.monotonic()
@@ -348,7 +361,9 @@ class TrazoCallbackHandler(BaseCallbackHandler):
             ),
             "latency_ms": latency_ms,
         }
-        self._emit_boundary("llm.call", in_flight.inputs, result, step=in_flight.step)
+        self._finish_call(
+            "llm.call", in_flight.inputs, result, step=in_flight.step, run_id=run_id
+        )
 
     def on_llm_error(
         self,
@@ -362,6 +377,7 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         # llm.call without a response; dropped rather than emitting an
         # invalid event (see recorder.py's boundary() docstring).
         self._llm_calls.pop(run_id, None)
+        self._fail_live(run_id, error)
 
     # ---- tool.call ----
 
@@ -410,8 +426,7 @@ class TrazoCallbackHandler(BaseCallbackHandler):
             "side_effect_class": side_effect_class,
         }
         step = self._find_enclosing_step(parent_run_id)
-        if self.is_replaying:
-            self._match("tool.call", call_inputs, run_id, step)
+        if self.is_replaying and self._match("tool.call", call_inputs, run_id):
             return
         self._tool_calls[run_id] = _InFlightToolCall(
             inputs=call_inputs, step=step, started_at=time.monotonic()
@@ -434,7 +449,9 @@ class TrazoCallbackHandler(BaseCallbackHandler):
             "status": "ok",
             "latency_ms": latency_ms,
         }
-        self._emit_boundary("tool.call", in_flight.inputs, result, step=in_flight.step)
+        self._finish_call(
+            "tool.call", in_flight.inputs, result, step=in_flight.step, run_id=run_id
+        )
 
     def on_tool_error(
         self,
@@ -445,6 +462,7 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         **kwargs: Any,
     ) -> None:
         self._tool_calls.pop(run_id, None)  # see on_llm_error's note
+        self._fail_live(run_id, error)
 
     # ---- shared helpers ----
 
@@ -459,18 +477,28 @@ class TrazoCallbackHandler(BaseCallbackHandler):
             current = self._parents.get(current)
         return None
 
-    def _emit_boundary(
+    def _fail_live(self, run_id: UUID, error: BaseException) -> None:
+        live = self._live.pop(run_id, None)
+        if live is not None:
+            live.fail(error)
+
+    def _finish_call(
         self,
         kind: str,
         inputs: dict[str, Any],
         result: dict[str, Any],
         *,
         step: _StepState | None,
-    ) -> dict[str, Any]:
+        run_id: UUID,
+    ) -> None:
+        live = self._live.pop(run_id, None)
+        if live is not None:
+            live.finish(result)
+            return
         step_id = step.step_id if step is not None else None
         node_name = step.node_name if step is not None else None
         with optional_step_scope(step_id), optional_agent_scope(node_name):
-            return self._recorder.boundary(kind, inputs, lambda: result)
+            self._recorder.boundary(kind, inputs, lambda: result)
 
 
 def _provider_and_model(

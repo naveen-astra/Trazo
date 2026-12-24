@@ -26,7 +26,8 @@ So the call itself is intercepted, one level below the callbacks:
 The patches are installed the first time a graph is replayed and stay in
 place. They do nothing for a call that no replaying ``TrazoCallbackHandler``
 is attached to, so recording, and other graphs in the same process, take
-LangChain's own path.
+LangChain's own path. The same goes for a call that a fork is making for real
+(``core/fork.py``): the handler says so, and the original body runs.
 """
 
 from __future__ import annotations
@@ -50,6 +51,7 @@ from langchain_core.messages import (
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables.config import ensure_config
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import _get_runnable_config_param
 
 from trazo.integrations.langgraph.callback_handler import TrazoCallbackHandler
 
@@ -121,7 +123,7 @@ def _patch_generate() -> None:
         **kwargs: Any,
     ) -> ChatResult:
         handler = _replaying_handler(run_manager)
-        if handler is None:
+        if handler is None or handler.is_live(run_manager.run_id):
             return original(
                 self, messages, stop=stop, run_manager=run_manager, **kwargs
             )
@@ -136,7 +138,7 @@ def _patch_generate() -> None:
         **kwargs: Any,
     ) -> ChatResult:
         handler = _replaying_handler(run_manager)
-        if handler is None:
+        if handler is None or handler.is_live(run_manager.run_id):
             return await original_async(
                 self, messages, stop=stop, run_manager=run_manager, **kwargs
             )
@@ -226,6 +228,20 @@ def _recorded_tool_output(tool: BaseTool, result: Any) -> Any:
     return content
 
 
+def _with_extras(
+    body: Callable[..., Any], run_manager: Any, kwargs: dict[str, Any]
+) -> dict[str, Any]:
+    """``kwargs`` plus the run manager and config, if ``body`` declares them.
+    LangChain looked at the answering copy's body to decide what to pass."""
+    extras = dict(kwargs)
+    if "run_manager" in inspect.signature(body).parameters:
+        extras["run_manager"] = run_manager
+    config_param = _get_runnable_config_param(body)
+    if config_param is not None:
+        extras[config_param] = ensure_config()
+    return extras
+
+
 def _answering_copy(tool: BaseTool, handler: TrazoCallbackHandler) -> BaseTool:
     """``tool`` with a body that returns the recorded result. LangChain
     passes ``run_manager`` to a body that declares it, which is what ties
@@ -236,9 +252,18 @@ def _answering_copy(tool: BaseTool, handler: TrazoCallbackHandler) -> BaseTool:
         return _recorded_tool_output(tool, recorded["result"])
 
     def run(*args: Any, run_manager: Any, **kwargs: Any) -> Any:
+        if handler.is_live(run_manager.run_id):
+            return tool._run(*args, **_with_extras(tool._run, run_manager, kwargs))
         return answer(run_manager.run_id)
 
     async def arun(*args: Any, run_manager: Any, **kwargs: Any) -> Any:
+        if handler.is_live(run_manager.run_id):
+            # The default _arun hands its arguments to _run, so that is the
+            # one whose signature counts. LangChain makes the same choice.
+            inherited = type(tool)._arun is BaseTool._arun
+            declared = tool._run if inherited else tool._arun
+            extras = _with_extras(declared, run_manager, kwargs)
+            return await tool._arun(*args, **extras)
         return answer(run_manager.run_id)
 
     answering = copy.copy(tool)

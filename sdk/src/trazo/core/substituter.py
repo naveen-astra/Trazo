@@ -20,11 +20,15 @@ Maintains one pending-index queue per event kind (seeded from the loaded
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from trazo.core.fingerprint import fingerprint_for
 from trazo.core.replay_bundle import RecordedEvent, ReplayBundle
 from trazo.core.replay_report import DivergenceDetail, ReplayDivergence, ReplayReport
+from trazo.errors import TrazoError
+
+if TYPE_CHECKING:
+    from trazo.core.fork import ForkCall
 
 LOOKAHEAD = 3
 
@@ -45,7 +49,7 @@ _INPUT_FIELDS_BY_KIND: dict[str, frozenset[str]] = {
 # plane drops null fields when it stores an event, so a tool that returned
 # None comes back with no ``result`` at all; it must replay as None, not as a
 # missing key.
-_RESULT_FIELD_BY_KIND: dict[str, str] = {
+RESULT_FIELD_BY_KIND: dict[str, str] = {
     "llm.call": "response",
     "tool.call": "result",
     "memory.read": "results",
@@ -66,7 +70,7 @@ def result_from_payload(
     ``execute_fn()`` would have returned, had it actually run."""
     input_fields = _INPUT_FIELDS_BY_KIND.get(kind, frozenset())
     result = {k: v for k, v in payload.items() if k not in input_fields}
-    result_field = _RESULT_FIELD_BY_KIND.get(kind)
+    result_field = RESULT_FIELD_BY_KIND.get(kind)
     if result_field is not None:
         result.setdefault(result_field, None)
     if resolve is not None:
@@ -122,7 +126,7 @@ class Substituter:
         report it (CrewAI's event bus only reports calls afterwards)."""
         return self._result(event.kind, event)
 
-    def refuse(self, kind: str, inputs: dict[str, Any]) -> ReplayDivergence:
+    def refuse(self, kind: str, inputs: dict[str, Any]) -> TrazoError:
         """Record, and return for raising, a call that replay has no
         recorded answer for and will not make for real. Unlike a
         mismatch this stops ``lenient`` mode too: there is nothing to
@@ -168,6 +172,12 @@ class Substituter:
             recorded_hash=recorded.payload.get(hash_field) if recorded else None,
             recomputed_hash=payload.get(hash_field),
         )
+
+    def answer(self, kind: str, inputs: dict[str, Any]) -> dict[str, Any] | ForkCall:
+        """The result for a live call. A plain replay always has one or
+        raises; only a fork (``core/fork.py``) may return a ``ForkCall``,
+        meaning the caller is to make this call for real."""
+        return self.substitute(kind, inputs)
 
     def substitute(self, kind: str, inputs: dict[str, Any]) -> dict[str, Any]:
         live_fp = fingerprint_for(kind, inputs)

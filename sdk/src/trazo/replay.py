@@ -12,6 +12,9 @@
     report.fidelity
     report.divergences
 
+    fork = session.fork(at=7, result="sold out")  # what if call 7 had failed?
+    fork.output, fork.live_calls, fork.stopped
+
 ``run_to()`` re-invokes whatever callable was registered via
 ``@trazo.replay.entrypoint`` — trazo.replay only swaps the process
 recorder into REPLAY mode around that call (``replay_recorder_scope``);
@@ -26,18 +29,25 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
 
 from trazo.core.bundle_loader import fetch_blob
 from trazo.core.bundle_loader import load_bundle as _load_bundle
 from trazo.core.context import SdkConfig, config_scope
+from trazo.core.fork import (
+    DEFAULT_MAX_LIVE_CALLS,
+    ForkNotReachedError,
+    ForkReport,
+    ForkSubstituter,
+)
 from trazo.core.recorder import Recorder, RecorderMode
 from trazo.core.replay_bundle import RecordedEvent, ReplayBundle
 from trazo.core.replay_report import ReplayDivergence, ReplayReport
 from trazo.core.runtime import replay_recorder_scope
-from trazo.core.substituter import Substituter
+from trazo.core.serialization import to_json_safe
+from trazo.core.substituter import RESULT_FIELD_BY_KIND, Substituter
 from trazo.errors import TrazoError
 
 _DEFAULT_ENDPOINT = "http://localhost:8420"
@@ -239,33 +249,16 @@ class Session:
         returned report to what the recording reached by the end of that
         step. In ``strict`` mode a divergence past that point therefore
         does not raise. An index past the last step means the whole run."""
-        entry = _registered_entrypoint(self.bundle.framework)
-        run_started_events = self.bundle.events_by_kind("run.started")
-        entry_input = (
-            run_started_events[0].payload.get("entry_input")
-            if run_started_events
-            else None
-        )
-        entry_input = self._resolve(entry_input)
-
         substituter = Substituter(
             self.bundle, mode=self.mode, resolve_blob=self._resolve
         )
-        replay_recorder = Recorder(
-            shipper=_NullShipper(), mode=RecorderMode.REPLAY, substituter=substituter
-        )
-        replay_config = SdkConfig(
-            project=self.bundle.project_id, endpoint=self._endpoint, api_key=""
-        )
-
         cutoff = self._step_cutoff_seq(step_index)
         # Agent code and frameworks routinely catch tool and model errors and
         # carry on, which would hide the divergence that ``strict`` promises
         # to stop on. The report saw it either way, so it decides.
         stopped_by: ReplayDivergence | None = None
         try:
-            with config_scope(replay_config), replay_recorder_scope(replay_recorder):
-                entry(entry_input)
+            self._drive(substituter)
         except ReplayDivergence as divergence:
             stopped_by = divergence
         except Exception:
@@ -281,6 +274,98 @@ class Session:
         if cutoff is None or step_index is None:
             return substituter.report
         return substituter.report.through(seq=cutoff, step_index=step_index)
+
+    def forkable(self) -> list[RecordedEvent]:
+        """The recorded calls ``fork()`` can change, in order."""
+        return [e for e in self.bundle.events if e.kind in RESULT_FIELD_BY_KIND]
+
+    def recorded_value(self, event: RecordedEvent) -> Any:
+        """What a recorded call returned: the part ``fork()`` replaces."""
+        return self._resolve(event.payload.get(RESULT_FIELD_BY_KIND[event.kind]))
+
+    def fork(
+        self,
+        *,
+        at: int,
+        result: Any,
+        live_tools: Collection[str] = (),
+        live_memory: bool = False,
+        max_live_calls: int = DEFAULT_MAX_LIVE_CALLS,
+    ) -> ForkReport:
+        """Re-drive the run, but let the call recorded at seq ``at`` return
+        ``result`` instead, and carry on from there (``core/fork.py``).
+
+        Model calls whose prompt changes as a consequence are made for real,
+        with whatever model the entrypoint builds. Tools run for real only if
+        named in ``live_tools``, and memory only with ``live_memory``;
+        otherwise the fork stops at the first such call and says so in
+        ``report.stopped``. ``max_live_calls`` bounds a run the change sends
+        round in circles. Nothing is stored: the recorded run is left as it
+        was and the fork exists only in the returned report.
+
+        Raises ``ReplayDivergence`` if the run no longer matches its recording
+        before the forked call, and ``ForkNotReachedError`` if it never makes
+        that call. A failure after the fork is a finding, not an exception:
+        see ``report.error``."""
+        target = next((e for e in self.forkable() if e.seq == at), None)
+        if target is None:
+            seqs = ", ".join(str(event.seq) for event in self.forkable())
+            raise ValueError(
+                f"no call with a result to change was recorded at seq {at}; "
+                f"this run has them at: {seqs or 'none'}"
+            )
+        new_value = to_json_safe(result)
+        substituter = ForkSubstituter(
+            self.bundle,
+            target=target,
+            replacement=new_value,
+            live_tools=[live_tools] if isinstance(live_tools, str) else live_tools,
+            live_memory=live_memory,
+            max_live_calls=max_live_calls,
+            resolve_blob=self._resolve,
+        )
+        output: Any = None
+        error: Exception | None = None
+        try:
+            output = self._drive(substituter)
+        except Exception as exc:
+            if not substituter.reached and not substituter.report.divergences:
+                raise
+            error = exc
+        if substituter.report.divergences:
+            raise substituter.report.divergences[0]
+        if not substituter.reached:
+            raise ForkNotReachedError(at)
+        if substituter.stopped is not None:
+            # Whatever the framework made of being stopped is not a result.
+            output, error = None, None
+        elif substituter.denied is not None:
+            output, error = None, substituter.denied
+        return ForkReport(
+            at=target,
+            recorded_value=self.recorded_value(target),
+            new_value=new_value,
+            calls=substituter.calls,
+            dropped=substituter.dropped(),
+            output=output,
+            stopped=substituter.stopped,
+            error=error,
+        )
+
+    def _drive(self, substituter: Substituter) -> Any:
+        """Run the registered entrypoint with every call routed through
+        ``substituter``, and return what it returned."""
+        entry = _registered_entrypoint(self.bundle.framework)
+        run_started = self.bundle.events_by_kind("run.started")
+        entry_input = run_started[0].payload.get("entry_input") if run_started else None
+        recorder = Recorder(
+            shipper=_NullShipper(), mode=RecorderMode.REPLAY, substituter=substituter
+        )
+        config = SdkConfig(
+            project=self.bundle.project_id, endpoint=self._endpoint, api_key=""
+        )
+        with config_scope(config), replay_recorder_scope(recorder):
+            return entry(self._resolve(entry_input))
 
     def _resolve(self, value: Any) -> Any:
         return _resolve_blob_field(

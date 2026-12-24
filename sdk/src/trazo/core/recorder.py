@@ -8,7 +8,8 @@ deterministic boundary goes through Recorder.boundary... in both record
 and replay mode. A bypassed boundary is a highest-severity bug").
 
 In REPLAY mode, ``execute_fn`` is *never called* — the whole point is
-that the outside world does not run again (REPLAY_ENGINE.md §1). The
+that the outside world does not run again (REPLAY_ENGINE.md §1) — except
+by a fork, for a call after the forked one that it was allowed to make. The
 Substituter answers the call from the loaded bundle instead, and the
 match/divergence is recorded into the local ``ReplayReport`` — never
 shipped as a new event; replays are read-only over history
@@ -24,6 +25,7 @@ from typing import Any, Protocol, TypeVar
 
 from trazo.core.context import current_agent_id, current_run_context, current_step_id
 from trazo.core.fingerprint import FINGERPRINTED_KINDS, fingerprint_for
+from trazo.core.fork import ForkCall
 from trazo.core.redactor import Redactor
 from trazo.core.shipper import RECOMMENDED_SHUTDOWN_TIMEOUT_SECONDS
 from trazo.core.substituter import Substituter
@@ -103,7 +105,7 @@ class Recorder:
 
         In REPLAY mode, ``execute_fn`` is never called: the Substituter
         answers from the loaded bundle (or raises ``ReplayDivergence`` in
-        strict mode) instead.
+        strict mode) instead. A fork is the exception: see ``core/fork.py``.
         """
         if self.mode is RecorderMode.REPLAY:
             if self.substituter is None:
@@ -111,7 +113,16 @@ class Recorder:
                     "Recorder is in REPLAY mode but has no Substituter — "
                     "construct it with substituter=Substituter(bundle, ...)"
                 )
-            return self.substituter.substitute(kind, inputs)  # type: ignore[return-value]
+            answer = self.substituter.answer(kind, inputs)
+            if not isinstance(answer, ForkCall):
+                return answer  # type: ignore[return-value]
+            try:
+                made = execute_fn()
+            except Exception as exc:
+                answer.fail(exc)
+                raise
+            answer.finish(made)
+            return made
         result = execute_fn()
         payload: dict[str, Any] = {**inputs, **result}
         fingerprint = (
