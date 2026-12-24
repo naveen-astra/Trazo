@@ -12,7 +12,8 @@
     report.fidelity
     report.divergences
 
-    fork = session.fork(at=7, result="sold out")  # what if call 7 had failed?
+    fork = session.fork(at=7, result="sold out")  # what if call 7 had said this?
+    fork = session.fork(at=7, error=TimeoutError("no answer"))  # or had failed?
     fork.output, fork.live_calls, fork.stopped
     session.save_fork(fork)  # optional: show it in Replay Studio
 
@@ -44,6 +45,7 @@ from trazo.core.fork import (
     ForkNotReachedError,
     ForkReport,
     ForkSubstituter,
+    check_can_fail,
 )
 from trazo.core.recorder import Recorder, RecorderMode
 from trazo.core.redactor import Redactor
@@ -57,6 +59,8 @@ from trazo.errors import TrazoError
 _DEFAULT_ENDPOINT = "http://localhost:8420"
 _DEFAULT_CACHE_DIR = Path(".trazo/cache")
 _SAVE_TIMEOUT_SECONDS = 10.0
+# ``None`` is a result a call can be given.
+_NOT_GIVEN: Any = object()
 
 _entrypoints: dict[str, Callable[[Any], Any]] = {}
 
@@ -253,7 +257,10 @@ class Session:
         pause a re-driven framework mid-run -- and instead truncates the
         returned report to what the recording reached by the end of that
         step. In ``strict`` mode a divergence past that point therefore
-        does not raise. An index past the last step means the whole run."""
+        does not raise. An index past the last step means the whole run.
+
+        A run that was recorded failing fails again the same way. That is a
+        faithful replay, so it is not raised: ``report.failed_with`` has it."""
         substituter = Substituter(
             self.bundle, mode=self.mode, resolve_blob=self._resolve
         )
@@ -266,8 +273,10 @@ class Session:
             self._drive(substituter)
         except ReplayDivergence as divergence:
             stopped_by = divergence
-        except Exception:
-            if self.mode != "strict" or not substituter.report.divergences:
+        except Exception as exc:
+            if substituter.ended_as_recorded(exc):
+                substituter.report.failed_with = exc
+            elif self.mode != "strict" or not substituter.report.divergences:
                 raise
         if self.mode == "strict" and substituter.report.divergences:
             stopped_by = substituter.report.divergences[0]
@@ -285,20 +294,24 @@ class Session:
         return [e for e in self.bundle.events if e.kind in RESULT_FIELD_BY_KIND]
 
     def recorded_value(self, event: RecordedEvent) -> Any:
-        """What a recorded call returned: the part ``fork()`` replaces."""
+        """What a recorded call returned: the part ``fork()`` replaces.
+        ``None`` for a call that failed; its ``payload["error"]`` says how."""
         return self._resolve(event.payload.get(RESULT_FIELD_BY_KIND[event.kind]))
 
     def fork(
         self,
         *,
         at: int,
-        result: Any,
+        result: Any = _NOT_GIVEN,
+        error: Exception | None = None,
         live_tools: Collection[str] = (),
         live_memory: bool = False,
         max_live_calls: int = DEFAULT_MAX_LIVE_CALLS,
     ) -> ForkReport:
         """Re-drive the run, but let the call recorded at seq ``at`` return
-        ``result`` instead, and carry on from there (``core/fork.py``).
+        ``result`` instead, or raise ``error``, and carry on from there
+        (``core/fork.py``). A call that was recorded as failed can be given a
+        result, to see what the agent would have done had it worked.
 
         Model calls whose prompt changes as a consequence are made for real,
         with whatever model the entrypoint builds. Tools run for real only if
@@ -320,42 +333,48 @@ class Session:
                 f"no call with a result to change was recorded at seq {at}; "
                 f"this run has them at: {seqs or 'none'}"
             )
-        new_value = to_json_safe(result)
+        if (result is _NOT_GIVEN) == (error is None):
+            raise ValueError("give either a result or an error for the forked call")
+        if error is not None:
+            check_can_fail(target.kind)
+        new_value = None if error is not None else to_json_safe(result)
         substituter = ForkSubstituter(
             self.bundle,
             target=target,
             replacement=new_value,
+            failure=error,
             live_tools=[live_tools] if isinstance(live_tools, str) else live_tools,
             live_memory=live_memory,
             max_live_calls=max_live_calls,
             resolve_blob=self._resolve,
         )
         output: Any = None
-        error: Exception | None = None
+        failed: Exception | None = None
         try:
             output = self._drive(substituter)
         except Exception as exc:
             if not substituter.reached and not substituter.report.divergences:
                 raise
-            error = exc
+            failed = exc
         if substituter.report.divergences:
             raise substituter.report.divergences[0]
         if not substituter.reached:
             raise ForkNotReachedError(at)
         if substituter.stopped is not None:
             # Whatever the framework made of being stopped is not a result.
-            output, error = None, None
+            output, failed = None, None
         elif substituter.denied is not None:
-            output, error = None, substituter.denied
+            output, failed = None, substituter.denied
         return ForkReport(
             at=target,
             recorded_value=self.recorded_value(target),
             new_value=new_value,
+            new_error=error,
             calls=substituter.calls,
             dropped=substituter.dropped(),
             output=output,
             stopped=substituter.stopped,
-            error=error,
+            error=failed,
         )
 
     def save_fork(

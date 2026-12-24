@@ -439,7 +439,8 @@ failure.
 
 A fork asks "what would the agent have done if this call had returned something
 else?". It replays a recorded run up to one call, returns your result there
-instead of the recorded one, and lets the agent carry on.
+instead of the recorded one, and lets the agent carry on. It can also make that
+call fail, or start at a call that failed and let it succeed.
 
 ```python
 session = replay.load("run_01M2TAPDR...")
@@ -455,6 +456,8 @@ fork.live_calls  # what was really called
 fork.dropped  # what the recorded run did and this one did not
 
 session.save_fork(fork)  # optional: show it in Replay Studio
+
+session.fork(at=5, error=TimeoutError("no answer"))  # what if it had failed?
 ```
 
 It needs a registered entrypoint, like any replay. The demo wrappers do the same
@@ -465,6 +468,9 @@ uv run --project sdk --extra langgraph --extra demos \
     python demos/research-assistant/replay_entrypoint.py run_01M2TAPDR... \
     --mode fork --at 5 --result "No results found." --live-memory
 ```
+
+To make the call fail instead, replace `--result` with
+`--error "TimeoutError: no answer"`. A memory read cannot be made to fail.
 
 After the changed call:
 
@@ -740,7 +746,7 @@ subcommand.
 | `trazo replay <run_id> [--step N] [--mode strict\|lenient] [--json]` | Re-drive a recorded run under a registered entrypoint |
 | `trazo verify <run_id> [--json] [--no-submit]` | Fidelity report: boundary, state, overhead |
 | `trazo fork <run_id>` | List the calls a run can be forked at |
-| `trazo fork <run_id> --at SEQ --result VALUE [--live-tool NAME] [--live-memory] [--max-live-calls N] [--save] [--json]` | Change one recorded result and carry on from there; `--save` stores the result for the dashboard |
+| `trazo fork <run_id> --at SEQ (--result VALUE \| --error "TYPE: MESSAGE") [--live-tool NAME] [--live-memory] [--max-live-calls N] [--save] [--json]` | Change one recorded result, or make the call fail, and carry on from there; `--save` stores the fork for the dashboard |
 
 ```bash
 trazo --endpoint http://localhost:8420 doctor
@@ -862,10 +868,11 @@ internet:
   with a missing, short, or default secret, and names every problem at once.
 
 In both modes, every recorded event passes through a redaction pass
-(configurable key patterns) before it leaves your process, API keys are compared
-in constant time, large payloads are stored content-addressed by SHA-256, and
-OPA policies are code-reviewed files mounted read-only, with no runtime upload
-endpoint.
+(configurable key patterns) before it leaves your process. It works on key names,
+so a secret written inside free text, such as an exception's message, is not
+caught. API keys are compared in constant time, large payloads are stored
+content-addressed by SHA-256, and OPA policies are code-reviewed files mounted
+read-only, with no runtime upload endpoint.
 
 **Not multi-tenant.** Production has one shared dashboard password, not user
 accounts: no per-user audit trail, no roles, no SSO. Share it only with people
@@ -938,9 +945,13 @@ Known limitations, stated explicitly:
   each time, or whose results vary, is not caught.
 - Replay cannot answer, and so refuses rather than run for real: text-completion
   (non-chat) LangChain models, LangChain event streaming, CrewAI tools found at
-  run time (MCP servers), and CrewAI's own memory (`memory=True`). A tool call
-  that raised an error is not recorded, so replaying past one reports a
-  divergence.
+  run time (MCP servers), and CrewAI's own memory (`memory=True`).
+- A failed model or tool call is recorded by its exception type and message, and
+  replay raises it again. Anything else on the exception, such as a response
+  object, is lost, and a type that is not loaded when you replay is raised as a
+  stand-in of the same name. CrewAI model failures all replay as `Exception`. A
+  failed memory call is not recorded, and neither are failures in runs recorded
+  with 0.3.0 or earlier: replaying past one reports a divergence.
 - A fork assumes a tool asked the same question gives the same answer. If a tool
   that ran for real changed something, a later recorded lookup of it is out of
   date. Trazo's own memory calls are handled: once a fork really writes, later

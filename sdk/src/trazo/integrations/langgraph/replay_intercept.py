@@ -223,6 +223,10 @@ def _recorded_tool_output(tool: BaseTool, result: Any) -> Any:
     if isinstance(result, dict) and result.get("type") == "tool":
         message = ToolMessage.model_validate(result)
         content, artifact = message.content, message.artifact
+        if message.status == "error":
+            # LangChain would wrap the content as a success. Given a whole
+            # message, it passes that on as it is.
+            content = message
     if tool.response_format == "content_and_artifact":
         return content, artifact
     return content

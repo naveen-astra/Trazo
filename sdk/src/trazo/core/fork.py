@@ -2,7 +2,8 @@
 next (REPLAY_ENGINE.md §8).
 
 A fork is a replay up to one recorded call. That call returns a result the
-caller chose, and from there on the run is a new one:
+caller chose, or fails with an error they chose, and from there on the run is
+a new one:
 
 - a call whose inputs did not change still gets its recorded answer, so what
   differs between the two runs follows from the change and not from a model
@@ -31,6 +32,12 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from typing import Any
 
+from trazo.core.failures import (
+    FAILABLE_KINDS,
+    describe,
+    error_text,
+    failed_result,
+)
 from trazo.core.fingerprint import fingerprint_for
 from trazo.core.replay_bundle import RecordedEvent, ReplayBundle
 from trazo.core.serialization import to_json_safe
@@ -79,6 +86,12 @@ def _unchanged(value: Any) -> Any:
     return value
 
 
+def check_can_fail(kind: str) -> None:
+    """Raise ``ValueError`` if a call of ``kind`` cannot be made to fail."""
+    if kind not in FAILABLE_KINDS:
+        raise ValueError(f"only a model or tool call can be made to fail, not {kind}")
+
+
 def call_name(kind: str, payload: dict[str, Any]) -> str:
     """The tool, model or store a call went to."""
     key = {"tool.call": "tool_name", "llm.call": "model"}.get(kind, "store")
@@ -116,7 +129,8 @@ class ForkSubstituter(Substituter):
         bundle: ReplayBundle,
         *,
         target: RecordedEvent,
-        replacement: Any,
+        replacement: Any = None,
+        failure: Exception | None = None,
         live_tools: Collection[str] = (),
         live_memory: bool = False,
         max_live_calls: int = DEFAULT_MAX_LIVE_CALLS,
@@ -125,6 +139,7 @@ class ForkSubstituter(Substituter):
         super().__init__(bundle, mode="strict", resolve_blob=resolve_blob)
         self._target = target
         self._replacement = replacement
+        self._failure = failure
         self._live_tools = frozenset(live_tools)
         self._live_memory = live_memory
         self._max_live_calls = max_live_calls
@@ -257,9 +272,22 @@ class ForkSubstituter(Substituter):
         if match.event_id == self._target.event_id:
             self.reached = True
             source = "changed"
-            result = {**result, RESULT_FIELD_BY_KIND[kind]: self._replacement}
-        self.calls.append(ForkCall(kind, inputs, source, match.seq, result))
+            result = self._changed(kind, result)
+        call = ForkCall(kind, inputs, source, match.seq, result)
+        if result.get("error"):
+            call.error = error_text(result["error"])
+        self.calls.append(call)
         return result
+
+    def _changed(self, kind: str, recorded: dict[str, Any]) -> dict[str, Any]:
+        """The forked call's result. It may have been recorded as failed, and
+        may be made to fail now."""
+        if self._failure is not None:
+            return failed_result(kind, self._failure, latency_ms=0.0)
+        changed = {k: v for k, v in recorded.items() if k != "error"}
+        if "status" in changed:
+            changed["status"] = "ok"
+        return {**changed, RESULT_FIELD_BY_KIND[kind]: self._replacement}
 
     def _why_not_live(self, kind: str, inputs: dict[str, Any]) -> str | None:
         if self._live_count >= self._max_live_calls:
@@ -294,6 +322,8 @@ class ForkReport:
     calls: list[ForkCall]
     # Recorded after the forked call, and not made by this run.
     dropped: list[RecordedEvent]
+    # Set, in place of new_value, if the forked call was made to fail.
+    new_error: Exception | None = None
     # What the entrypoint returned; None unless the run finished.
     output: Any = None
     # Set if the run reached a call it was not allowed to make.
@@ -326,6 +356,7 @@ class ForkReport:
         and what a saved fork is stored as. ``redact`` is applied to
         everything the agent or the caller put in."""
         field_name = RESULT_FIELD_BY_KIND[self.at.kind]
+        recorded_error = self.at.payload.get("error")
 
         def as_result(value: Any) -> Any:
             # Under the name it is recorded by, which may itself be redacted.
@@ -339,6 +370,12 @@ class ForkReport:
                 "name": call_name(self.at.kind, self.at.payload),
                 "recorded": as_result(to_json_safe(self.recorded_value)),
                 "changed_to": as_result(self.new_value),
+                "recorded_error": error_text(recorded_error)
+                if recorded_error
+                else None,
+                "changed_to_error": error_text(describe(self.new_error))
+                if self.new_error
+                else None,
             },
             "calls": [
                 {

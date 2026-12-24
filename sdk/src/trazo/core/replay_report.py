@@ -79,6 +79,8 @@ class ReplayReport:
         self.steps: list[ReplayStepRecord] = []
         self.divergences: list[ReplayDivergence] = []
         self.step_fidelity_records: list[StepFidelityRecord] = []
+        # Set when the run failed, in replay as in the recording.
+        self.failed_with: Exception | None = None
 
     def record_match(
         self, *, kind: str, fingerprint: str, event_id: str, seq: int, reordered: bool
@@ -146,6 +148,7 @@ class ReplayReport:
         divergence with no recorded position (a call history never had)
         cannot be placed, so it is kept rather than silently dropped."""
         truncated = ReplayReport()
+        truncated.failed_with = self.failed_with
         truncated.steps = [s for s in self.steps if s.matched_seq <= seq]
         truncated.divergences = [
             d

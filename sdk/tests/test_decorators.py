@@ -139,7 +139,7 @@ def test_trace_tool__custom_name_overrides_function_name() -> None:
     assert shipper.enqueued[0]["payload"]["tool_name"] == "custom.tool.name"
 
 
-def test_trace_tool__exception_propagates_and_nothing_is_recorded() -> None:
+def test_trace_tool__a_failure_is_recorded_and_propagates() -> None:
     _, shipper = _install_recorder()
 
     @trace_tool()
@@ -149,7 +149,10 @@ def test_trace_tool__exception_propagates_and_nothing_is_recorded() -> None:
     with run_scope("proj"), pytest.raises(ValueError, match="boom"):
         fails()
 
-    assert shipper.enqueued == []
+    [event] = shipper.enqueued
+    EventAdapter.validate_python(event)
+    assert event["payload"]["status"] == "error"
+    assert event["payload"]["error"] == {"type": "ValueError", "message": "boom"}
 
 
 def test_trace_memory_read__is_valid_for_a_function_without_k() -> None:

@@ -22,10 +22,10 @@ Design notes (verified empirically against crewai 1.15.6, not assumed):
   ``Ask question to coworker``, see ``crewai.tools.agent_tools``), so
   those two tool names are special-cased into ``agent.message`` instead of
   ``tool.call``.
-- On a failed LLM/tool call, no boundary event is recorded — same
-  reasoning as the LangGraph adapter's ``on_llm_error``/``on_tool_error``:
-  ``Recorder.boundary`` has no schema-valid way to represent a failed call
-  without a response.
+- A failed LLM/tool call is recorded with its error. For a model call the
+  event carries only the message, so its type is recorded as ``Exception``.
+  A tool call that policy denied is not one: the tool never ran, and the
+  decision has its own event.
 - **Critical, empirically-discovered ordering hazard**: ``crewai_event_bus
   .emit()`` is fire-and-forget — it submits each event to a 10-worker
   ``ThreadPoolExecutor`` and returns immediately without waiting, and
@@ -94,9 +94,10 @@ from crewai.utilities.string_utils import sanitize_tool_name
 from trazo.core.context import optional_agent_scope, optional_step_scope
 from trazo.core.fork import ForkSubstituter
 from trazo.core.pricing import estimate_cost_usd
-from trazo.core.recorder import Recorder
+from trazo.core.recorder import Recorder, RecorderMode
 from trazo.core.serialization import hash_state, to_json_safe
 from trazo.core.ulid import new_step_id
+from trazo.errors import TrazoError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -195,6 +196,17 @@ def tool_call_inputs(tool_name: str, tool_args: dict[str, Any] | str) -> dict[st
         # Conservative default: CrewAI tools don't declare one.
         "side_effect_class": "external",
     }
+
+
+def _without_task_ids(output: Any) -> Any:
+    """A task's output with the task id blanked in its list of failed tool
+    calls. CrewAI makes a new one up for every crew, so left in, no run with
+    a failed tool would ever replay to the same state."""
+    failures = output.get("tool_failures") if isinstance(output, dict) else None
+    if not isinstance(failures, list):
+        return output
+    blanked = [{**f, "task_id": None} if isinstance(f, dict) else f for f in failures]
+    return {**output, "tool_failures": blanked}
 
 
 @dataclass
@@ -332,14 +344,26 @@ class CrewEventCapture:
         self.event_count += 1
 
     def _boundary(
-        self, kind: str, inputs: dict[str, Any], result: dict[str, Any]
+        self,
+        kind: str,
+        inputs: dict[str, Any],
+        result: dict[str, Any] | None,
+        *,
+        error: Exception | None = None,
+        latency_ms: float = 0.0,
     ) -> None:
-        fork = self._recorder.substituter
-        if isinstance(fork, ForkSubstituter):
-            # Already settled, before the call (replay_intercept.py).
-            fork.observe(kind, inputs)
+        """Record a call by its ``result`` or its ``error``. In replay, only
+        account for it: it was answered, or failed, before it was reported
+        here (replay_intercept.py)."""
+        substituter = self._recorder.substituter
+        if isinstance(substituter, ForkSubstituter):
+            substituter.observe(kind, inputs)
+        elif substituter is not None and self._recorder.mode is RecorderMode.REPLAY:
+            substituter.substitute(kind, inputs)
+        elif error is not None:
+            self._recorder.record_failure(kind, inputs, error, latency_ms=latency_ms)
         else:
-            self._recorder.boundary(kind, inputs, lambda: result)
+            self._recorder.boundary(kind, inputs, lambda: result or {})
         self.event_count += 1
 
     # ---- step.started / step.finished (task lifecycle) ----
@@ -384,8 +408,9 @@ class CrewEventCapture:
             )
 
     def _on_task_completed(self, event: TaskCompletedEvent) -> None:
+        output = to_json_safe(event.output)
         self._finish_step(
-            event.task_id, status="ok", state={"output": to_json_safe(event.output)}
+            event.task_id, status="ok", state={"output": _without_task_ids(output)}
         )
 
     def _on_task_failed(self, event: TaskFailedEvent) -> None:
@@ -416,9 +441,19 @@ class CrewEventCapture:
             self._boundary("llm.call", pending.inputs, result)
 
     def _on_llm_failed(self, event: LLMCallFailedEvent) -> None:
-        self._pending_llm_calls.pop(
-            event.call_id, None
-        )  # dropped; see module docstring
+        pending = self._pending_llm_calls.pop(event.call_id, None)
+        if pending is None:
+            return
+        step = self._steps.get(pending.task_id)
+        step_id = step.step_id if step is not None else None
+        with optional_step_scope(step_id), optional_agent_scope(pending.agent_role):
+            self._boundary(
+                "llm.call",
+                pending.inputs,
+                None,
+                error=Exception(event.error),
+                latency_ms=(time.monotonic() - pending.started_at) * 1000,
+            )
 
     # ---- tool.call / agent.message (delegation) ----
 
@@ -456,9 +491,26 @@ class CrewEventCapture:
     def _on_tool_error(self, event: ToolUsageErrorEvent) -> None:
         if event.tool_name in DELEGATION_TOOL_NAMES:
             return
-        queue = self._pending_tool_calls.get(event.task_id or _UNKNOWN_TASK)
-        if queue:
-            queue.popleft()  # dropped; see module docstring
+        task_id = event.task_id or _UNKNOWN_TASK
+        queue = self._pending_tool_calls.get(task_id)
+        if not queue:
+            return
+        pending = queue.popleft()
+        error = event.error
+        if not isinstance(error, Exception):
+            error = Exception(str(error))
+        if isinstance(error, TrazoError):
+            return  # denied by policy, or stopped by replay: it never ran
+        step = self._steps.get(task_id)
+        step_id = step.step_id if step is not None else None
+        with optional_step_scope(step_id), optional_agent_scope(pending.agent_role):
+            self._boundary(
+                "tool.call",
+                pending.inputs,
+                None,
+                error=error,
+                latency_ms=(time.monotonic() - pending.started_at) * 1000,
+            )
 
     def _emit_agent_message(self, event: ToolUsageFinishedEvent) -> None:
         args = _parse_tool_args(event.tool_args)
@@ -501,7 +553,7 @@ class CrewEventCapture:
             "store": "vector",  # CrewAI's default memory backend; see README
             "query": pending.query,
             "results": to_json_safe(event.results),
-            "k": pending.limit,
+            "k": pending.limit or 0,
             "latency_ms": event.query_time_ms,
         }
         with optional_step_scope(step_id), optional_agent_scope(pending.agent_role):

@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import type { EventOut } from "../api/runApi";
+import { callError } from "../lib/callError";
 import { eventKindChipColor } from "../lib/eventKind";
 import type { StepNode } from "../lib/runGraph";
 import { IconBrain, IconDatabase, IconWrench, IconZoomIn, IconZoomOut } from "./Icons";
@@ -48,7 +49,7 @@ function callSubtitle(event: EventOut): string | null {
 
 function isFailedCall(event: EventOut): boolean {
   const status = (event.payload as Record<string, unknown>).status;
-  return typeof status === "string" && status !== "ok";
+  return callError(event) !== null || (typeof status === "string" && status !== "ok");
 }
 
 interface Props {

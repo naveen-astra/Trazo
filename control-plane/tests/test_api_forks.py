@@ -61,6 +61,8 @@ def _report(**overrides: Any) -> dict[str, Any]:
             "name": "check_stock",
             "recorded": "in stock",
             "changed_to": None,
+            "recorded_error": None,
+            "changed_to_error": "TimeoutError: no answer",
         },
         "calls": [
             {
@@ -112,6 +114,17 @@ def test_forks__lists_every_fork_newest_first_without_calls(
     assert listed[0]["live_calls"] == 2
     assert "calls" not in listed[0]
     assert client.get("/v1/runs/run_2/forks").json() == {"forks": []}
+
+
+def test_forks__accepts_a_report_from_before_errors_could_be_forked(
+    client: TestClient,
+) -> None:
+    report = _report()
+    del report["forked_at"]["recorded_error"]
+    del report["forked_at"]["changed_to_error"]
+    saved = client.post("/v1/runs/run_1/forks", json=report, headers=_HEADERS)
+    fork = client.get(f"/v1/forks/{saved.json()['fork_id']}").json()
+    assert fork["forked_at"]["changed_to_error"] is None
 
 
 def test_forks__saving_needs_the_api_key(client: TestClient) -> None:

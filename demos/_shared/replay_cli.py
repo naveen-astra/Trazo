@@ -2,7 +2,8 @@
 
     replay_entrypoint.py <run_id> [--mode verify|strict|lenient] [--step N]
         [--endpoint http://localhost:8420] [--json]
-    replay_entrypoint.py <run_id> --mode fork [--at SEQ --result VALUE]
+    replay_entrypoint.py <run_id> --mode fork
+        [--at SEQ (--result VALUE | --error "TYPE: MESSAGE")]
         [--live-tool NAME] [--live-memory] [--save]
 
 ``verify`` (the default) is ``trazo verify``: a lenient re-drive that
@@ -10,10 +11,10 @@ reports boundary fidelity, state fidelity and every divergence, and
 submits the report to the control plane for Replay Studio. ``strict`` and
 ``lenient`` are ``trazo replay``: strict stops at the first divergence,
 which is the mode to reach for when bisecting a regression. ``fork`` is
-``trazo fork``: change what one recorded call returned and see what the
-agent does next. Without ``--at`` it lists the calls. After the change the
-demo's model functions run again, on the fixtures unless ``TRAZO_DEMO_LIVE=1``
-is set.
+``trazo fork``: change what one recorded call returned, or make it fail,
+and see what the agent does next. Without ``--at`` it lists the calls. After
+the change the demo's model functions run again, on the fixtures unless
+``TRAZO_DEMO_LIVE=1`` is set.
 
 Before the demo's own modules load, the run's recorded model labels are
 adopted (``adopt_recorded_labels``). A traced call's provider and model

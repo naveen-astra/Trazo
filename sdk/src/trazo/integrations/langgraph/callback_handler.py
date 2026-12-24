@@ -158,11 +158,12 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         return run_id in self._live
 
     def recorded_answer(self, kind: str, run_id: UUID) -> dict[str, Any]:
-        """The recorded result for the call LangChain knows as ``run_id``."""
+        """The recorded result for the call LangChain knows as ``run_id``.
+        Raises the recorded error if the call failed."""
         answer = self._answers.pop(run_id, None)
-        if answer is None:
+        if answer is None or self._recorder.substituter is None:
             raise self._refuse(kind, {"run_id": str(run_id)})
-        return answer
+        return self._recorder.substituter.deliver(answer)
 
     def refuse_llm(self, model: str, reason: str) -> Exception:
         """The error for a model call replay cannot answer."""
@@ -373,11 +374,7 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         parent_run_id: UUID | None = None,
         **kwargs: Any,
     ) -> None:
-        # Recorder.boundary has no schema-valid way to represent a failed
-        # llm.call without a response; dropped rather than emitting an
-        # invalid event (see recorder.py's boundary() docstring).
-        self._llm_calls.pop(run_id, None)
-        self._fail_live(run_id, error)
+        self._fail_call("llm.call", self._llm_calls.pop(run_id, None), error, run_id)
 
     # ---- tool.call ----
 
@@ -446,7 +443,9 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         latency_ms = (time.monotonic() - in_flight.started_at) * 1000
         result = {
             "result": to_json_safe(output),
-            "status": "ok",
+            # A tool with ``handle_tool_error`` turns its failure into a
+            # message for the model, and that message says so.
+            "status": "error" if getattr(output, "status", "") == "error" else "ok",
             "latency_ms": latency_ms,
         }
         self._finish_call(
@@ -461,8 +460,7 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         parent_run_id: UUID | None = None,
         **kwargs: Any,
     ) -> None:
-        self._tool_calls.pop(run_id, None)  # see on_llm_error's note
-        self._fail_live(run_id, error)
+        self._fail_call("tool.call", self._tool_calls.pop(run_id, None), error, run_id)
 
     # ---- shared helpers ----
 
@@ -477,10 +475,28 @@ class TrazoCallbackHandler(BaseCallbackHandler):
             current = self._parents.get(current)
         return None
 
-    def _fail_live(self, run_id: UUID, error: BaseException) -> None:
+    def _fail_call(
+        self,
+        kind: str,
+        in_flight: _InFlightLlmCall | _InFlightToolCall | None,
+        error: BaseException,
+        run_id: UUID,
+    ) -> None:
         live = self._live.pop(run_id, None)
         if live is not None:
             live.fail(error)
+            return
+        if in_flight is None:
+            return  # replay: this failure came out of the recording
+        latency_ms = (time.monotonic() - in_flight.started_at) * 1000
+        step = in_flight.step
+        with (
+            optional_step_scope(step.step_id if step else None),
+            optional_agent_scope(step.node_name if step else None),
+        ):
+            self._recorder.record_failure(
+                kind, in_flight.inputs, error, latency_ms=latency_ms
+            )
 
     def _finish_call(
         self,

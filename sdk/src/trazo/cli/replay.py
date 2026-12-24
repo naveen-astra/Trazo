@@ -27,6 +27,7 @@ import httpx
 
 from trazo import replay as replay_module
 from trazo.core.bundle_loader import BundleFetchError
+from trazo.core.failures import error_text, rebuild
 from trazo.core.fork import (
     DEFAULT_MAX_LIVE_CALLS,
     ForkNotReachedError,
@@ -96,7 +97,13 @@ def _submit_report(
 
 
 def _print_report(
-    summary: dict[str, Any], *, run_id: str, framework: str, mode: str, out: TextIO
+    summary: dict[str, Any],
+    *,
+    run_id: str,
+    framework: str,
+    mode: str,
+    failed_with: Exception | None = None,
+    out: TextIO,
 ) -> None:
     print(f"run {run_id} ({framework}), mode={mode}", file=out)
     print(f"  boundary fidelity: {summary['boundary_fidelity']:.2%}", file=out)
@@ -106,6 +113,9 @@ def _print_report(
         f"divergences: {len(summary['divergences'])}",
         file=out,
     )
+    if failed_with is not None:
+        text = f"{type(failed_with).__name__}: {failed_with}"
+        print(f"  the run failed, as recorded: {_preview(text)}", file=out)
     for d in summary["divergences"]:
         print(
             f"    - {d['kind']} ({d['reason']}) expected seq={d['expected_seq']} "
@@ -181,6 +191,7 @@ def run_replay(
             run_id=run_id,
             framework=session.bundle.framework,
             mode=mode,
+            failed_with=report.failed_with,
             out=out,
         )
     return 0 if not report.divergences else 1
@@ -264,6 +275,7 @@ def run_verify(
             run_id=run_id,
             framework=session.bundle.framework,
             mode="lenient (verify)",
+            failed_with=report.failed_with,
             out=out,
         )
         overhead_str = f"{overhead:.2f}x" if overhead is not None else "unknown"
@@ -283,6 +295,11 @@ def _preview(value: Any) -> str:
     return text if len(text) <= _PREVIEW_CHARS else text[: _PREVIEW_CHARS - 3] + "..."
 
 
+def _outcome(value: Any, error: str | None) -> str:
+    """What a call returned, or that it failed."""
+    return f"failed: {_preview(error)}" if error else _preview(value)
+
+
 def parse_fork_result(text: str) -> Any:
     """``--result``: JSON if it is JSON, otherwise the text itself, so both
     ``--result '{"price": 3}'`` and ``--result "sold out"`` do what they say."""
@@ -290,6 +307,15 @@ def parse_fork_result(text: str) -> Any:
         return json_module.loads(text)
     except ValueError:
         return text
+
+
+def parse_fork_error(text: str) -> Exception:
+    """``--error``: ``TimeoutError: no answer``, or just the message."""
+    name, separator, message = text.partition(": ")
+    parts = name.split(".")
+    if separator and parts[-1][:1].isupper() and all(p.isidentifier() for p in parts):
+        return rebuild({"type": name, "message": message})
+    return RuntimeError(text)
 
 
 def add_fork_arguments(parser: argparse.ArgumentParser) -> None:
@@ -303,6 +329,11 @@ def add_fork_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--result",
         help="fork: what that call returns instead, as JSON or plain text",
+    )
+    parser.add_argument(
+        "--error",
+        metavar="TYPE: MESSAGE",
+        help='fork: make that call fail instead, e.g. "TimeoutError: no answer"',
     )
     parser.add_argument(
         "--live-tool",
@@ -333,10 +364,12 @@ def check_fork_arguments(
     parser: argparse.ArgumentParser, args: argparse.Namespace
 ) -> None:
     """Exit with a usage error on options that say nothing together."""
-    if (args.at is None) != (args.result is None):
-        parser.error("--at and --result go together")
+    if args.result is not None and args.error is not None:
+        parser.error("give either --result or --error, not both")
+    if (args.at is None) != (args.result is None and args.error is None):
+        parser.error("--at goes together with --result or --error")
     if args.save and args.at is None:
-        parser.error("--save needs --at and --result")
+        parser.error("--save needs --at, and --result or --error")
 
 
 def fork_options(args: argparse.Namespace) -> dict[str, Any]:
@@ -344,6 +377,7 @@ def fork_options(args: argparse.Namespace) -> dict[str, Any]:
     return {
         "at": args.at,
         "result": None if args.result is None else parse_fork_result(args.result),
+        "error": None if args.error is None else parse_fork_error(args.error),
         "live_tools": args.live_tool,
         "live_memory": args.live_memory,
         "max_live_calls": args.max_live_calls,
@@ -378,8 +412,11 @@ def _print_fork(report: ForkReport, *, run_id: str, out: TextIO) -> None:
     print(
         f"run {run_id}, forked at seq {at['seq']} ({at['kind']} {at['name']})", file=out
     )
-    print(f"  recorded: {_preview(at['recorded'])}", file=out)
-    print(f"  changed:  {_preview(at['changed_to'])}", file=out)
+    for label, value, error in (
+        ("recorded:", at["recorded"], at["recorded_error"]),
+        ("changed: ", at["changed_to"], at["changed_to_error"]),
+    ):
+        print(f"  {label} {_outcome(value, error)}", file=out)
     print("what the run did from there:", file=out)
     changed = next(
         i for i, c in enumerate(summary["calls"]) if c["source"] == "changed"
@@ -415,6 +452,7 @@ def run_fork(
     *,
     at: int | None = None,
     result: Any = None,
+    error: Exception | None = None,
     live_tools: Collection[str] = (),
     live_memory: bool = False,
     max_live_calls: int = DEFAULT_MAX_LIVE_CALLS,
@@ -440,9 +478,13 @@ def run_fork(
 
     if at is None:
         for event in session.forkable():
+            failed = event.payload.get("error")
+            outcome = _outcome(
+                session.recorded_value(event), error_text(failed) if failed else None
+            )
             print(
                 f"seq {event.seq}  {event.kind} {call_name(event.kind, event.payload)}"
-                f" -> {_preview(session.recorded_value(event))}",
+                f" -> {outcome}",
                 file=out,
             )
         return 0
@@ -450,7 +492,7 @@ def run_fork(
     try:
         report = session.fork(
             at=at,
-            result=result,
+            **({"result": result} if error is None else {"error": error}),
             live_tools=live_tools,
             live_memory=live_memory,
             max_live_calls=max_live_calls,

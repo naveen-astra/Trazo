@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import type { EventOut } from "../api/runApi";
 import { eventKindChipColor } from "../lib/eventKind";
+import { callError } from "../lib/callError";
 import PayloadDrawer from "./PayloadDrawer";
 import { formatPosition } from "../lib/eventOrder";
 
@@ -64,6 +65,7 @@ export default function RunTimeline({ events }: RunTimelineProps) {
           )}
           {group.events.map((event) => {
             const chipColor = eventKindChipColor(event.kind);
+            const error = callError(event);
             return (
               <button
                 key={event.event_id}
@@ -85,6 +87,11 @@ export default function RunTimeline({ events }: RunTimelineProps) {
                   }
                 />
                 <span className="timeline__kind">{event.kind}</span>
+                {error && (
+                  <span title={error} style={{ color: "var(--status-critical)" }}>
+                    failed
+                  </span>
+                )}
                 <span className="timeline__seq">#{formatPosition(event)}</span>
               </button>
             );

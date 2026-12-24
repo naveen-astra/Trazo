@@ -140,7 +140,10 @@ class RunWindow:
         if event.kind == "run.started":
             self.goal = event.payload.entry_input
 
-        if event.kind == "llm.call":
+        # A model call that failed cost nothing and said nothing. As a sample it
+        # would drag the average cost down, and the next ordinary call would
+        # look like a spike.
+        if event.kind == "llm.call" and event.payload.error is None:
             exchange = LlmExchange(
                 event_id=event.event_id,
                 prompt=excerpt(event.payload.messages_in),
@@ -155,7 +158,10 @@ class RunWindow:
         if event.kind == "tool.call":
             self.recent_tool_names.append(event.payload.tool_name)
             self.recent_tool_fingerprints.append(event.fingerprint)
-            self.recent_tool_result_keys.append(result_key(event.payload.result))
+            # A failed call has no result; what it ran into stands in for one.
+            error = event.payload.error
+            outcome = event.payload.result if error is None else error.model_dump()
+            self.recent_tool_result_keys.append(result_key(outcome))
         if event.kind == "step.finished":
             self.recent_state_hashes.append(event.payload.state_after_hash)
             self.step_count += 1

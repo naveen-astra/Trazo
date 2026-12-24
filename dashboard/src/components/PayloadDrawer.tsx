@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { blobUrl, isBlobRef, type EventOut } from "../api/runApi";
+import { callError } from "../lib/callError";
 import { formatPosition } from "../lib/eventOrder";
 
 interface BlobFieldProps {
@@ -125,6 +126,7 @@ interface PayloadDrawerProps {
  * memory.read additionally gets a structured MemoryInspector view above
  * the raw payload (TRZ-P6-06). */
 export default function PayloadDrawer({ event, onClose }: PayloadDrawerProps) {
+  const error = callError(event);
   const blobFields = Object.entries(event.payload).filter(([, value]) => isBlobRef(value));
 
   return (
@@ -136,6 +138,7 @@ export default function PayloadDrawer({ event, onClose }: PayloadDrawerProps) {
       <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem" }}>
         seq {formatPosition(event)} &middot; {event.ts}
       </p>
+      {error && <p style={{ color: "var(--status-critical)" }}>failed: {error}</p>}
       {event.kind === "memory.read" && <MemoryInspector event={event} />}
       {blobFields.length > 0 && (
         <section>

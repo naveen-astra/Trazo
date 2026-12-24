@@ -805,6 +805,10 @@ export interface components {
       recorded?: unknown;
       /** Changed To */
       changed_to?: unknown;
+      /** Recorded Error */
+      recorded_error?: string | null;
+      /** Changed To Error */
+      changed_to_error?: string | null;
     };
     /**
      * ForkReport

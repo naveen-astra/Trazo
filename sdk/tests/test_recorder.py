@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from trazo.core.context import agent_scope, run_scope, step_scope
+from trazo.core.events import EventAdapter
 from trazo.core.fingerprint import fingerprint_for
 from trazo.core.recorder import Recorder, RecorderMode
 from trazo.core.replay_bundle import RecordedEvent, ReplayBundle
@@ -159,17 +160,53 @@ def test_boundary__omits_fingerprint_for_non_fingerprinted_kinds() -> None:
     assert "fingerprint" not in event
 
 
-def test_boundary__exception_propagates_and_nothing_is_recorded() -> None:
+_FAILING_CALLS = {
+    "tool.call": {"tool_name": "x", "args": {}, "side_effect_class": "read"},
+    "llm.call": {"provider": "p", "model": "m", "params": {}, "messages_in": []},
+    "memory.write": {"store": "kv", "key_or_ns": "k", "value": 1},
+}
+
+
+def _fails() -> dict[str, Any]:
+    raise RuntimeError("boom")
+
+
+@pytest.mark.parametrize("kind", ["tool.call", "llm.call"])
+def test_boundary__a_failed_call_is_recorded_and_its_exception_propagates(
+    kind: str,
+) -> None:
     shipper = _FakeShipper()
     recorder = Recorder(shipper=shipper)
+    inputs = _FAILING_CALLS[kind]
 
-    def _fails() -> dict[str, Any]:
-        raise RuntimeError("boom")
+    with run_scope("proj") as run, pytest.raises(RuntimeError, match="boom"):
+        recorder.boundary(kind, inputs, _fails)
 
+    [event] = shipper.enqueued
+    EventAdapter.validate_python(event)
+    assert event["payload"]["error"] == {"type": "RuntimeError", "message": "boom"}
+    assert event["fingerprint"] == fingerprint_for(kind, inputs)
+    assert run.totals.events == 1
+
+
+def test_boundary__a_failed_memory_call_has_no_place_in_the_schema() -> None:
+    shipper = _FakeShipper()
+    recorder = Recorder(shipper=shipper)
     with run_scope("proj"), pytest.raises(RuntimeError, match="boom"):
-        recorder.boundary("tool.call", {"tool_name": "x", "args": {}}, _fails)
-
+        recorder.boundary("memory.write", _FAILING_CALLS["memory.write"], _fails)
     assert shipper.enqueued == []
+
+
+def test_boundary__the_agent_sees_its_own_error_if_recording_it_fails() -> None:
+    class _Broken(_FakeShipper):
+        def enqueue(self, event: dict[str, Any]) -> None:
+            raise OSError("disk full")
+
+    recorder = Recorder(shipper=_Broken())
+    with run_scope("proj"), pytest.raises(RuntimeError, match="boom"):
+        recorder.boundary("tool.call", _FAILING_CALLS["tool.call"], _fails)
+    with pytest.raises(RuntimeError, match="boom"):  # and outside any run
+        recorder.boundary("tool.call", _FAILING_CALLS["tool.call"], _fails)
 
 
 def test_boundary__replay_mode_without_a_substituter_raises() -> None:

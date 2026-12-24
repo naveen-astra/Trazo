@@ -22,6 +22,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from trazo.core.failures import FAILABLE_KINDS, rebuild
 from trazo.core.fingerprint import fingerprint_for
 from trazo.core.replay_bundle import RecordedEvent, ReplayBundle
 from trazo.core.replay_report import DivergenceDetail, ReplayDivergence, ReplayReport
@@ -78,6 +79,18 @@ def result_from_payload(
     return result
 
 
+def _caused_by(error: BaseException, failures: list[Exception]) -> bool:
+    """Whether ``error`` is one of ``failures``, or was raised over one."""
+    seen: set[int] = set()
+    cause: BaseException | None = error
+    while cause is not None and id(cause) not in seen:
+        if any(cause is failure for failure in failures):
+            return True
+        seen.add(id(cause))
+        cause = cause.__cause__ or cause.__context__
+    return False
+
+
 class Substituter:
     """One per replay session (REPLAY_ENGINE.md §4's ``replay.load()``).
     ``mode="strict"`` raises ``ReplayDivergence`` on the first mismatch;
@@ -100,6 +113,7 @@ class Substituter:
         self.report = report if report is not None else ReplayReport()
         self._pending: dict[str, list[int]] = {}
         self._step_cursor: dict[str, int] = {"step.started": 0, "step.finished": 0}
+        self._failed_again: list[Exception] = []
 
     @property
     def bundle(self) -> ReplayBundle:
@@ -125,6 +139,34 @@ class Substituter:
         cursor: for an adapter that has to answer a call before it can
         report it (CrewAI's event bus only reports calls afterwards)."""
         return self._result(event.kind, event)
+
+    def deliver(self, answer: dict[str, Any]) -> dict[str, Any]:
+        """``answer``, for handing to the caller, unless the call was
+        recorded as failed: then this raises that failure again."""
+        error = answer.get("error")
+        if not error:
+            return answer
+        failure = rebuild(error)
+        self._failed_again.append(failure)
+        raise failure
+
+    def ended_as_recorded(self, error: Exception) -> bool:
+        """Whether a replay that stopped with ``error`` did what the
+        recording did: the run failed, because of this same recorded
+        failure, with no recorded call left to make after it."""
+        finished = self._bundle.events_by_kind("run.finished")
+        if not finished or finished[-1].payload.get("status") != "error":
+            return False
+        if not _caused_by(error, self._failed_again):
+            return False
+        reached = [step.matched_seq for step in self.report.steps]
+        reached += [d.detail.expected_seq or 0 for d in self.report.divergences]
+        last = max(reached, default=-1)
+        return not any(
+            event.seq > last
+            for kind in FAILABLE_KINDS
+            for event in self._bundle.events_by_kind(kind)
+        )
 
     def refuse(self, kind: str, inputs: dict[str, Any]) -> TrazoError:
         """Record, and return for raising, a call that replay has no

@@ -199,9 +199,12 @@ export default function StepInspector({ node, stepCount, onPrev, onNext, onSelec
             <>
               <div className="inspector__section-head" style={{ marginTop: 10 }}>
                 <span className="inspector__section-label">LLM response</span>
-                <CopyButton value={render(llmPayload.response)} label="Copy response" />
+                <CopyButton
+                  value={render(llmPayload.error ?? llmPayload.response)}
+                  label="Copy response"
+                />
               </div>
-              <pre className="code-block">{render(llmPayload.response)}</pre>
+              <pre className="code-block">{render(llmPayload.error ?? llmPayload.response)}</pre>
             </>
           )}
         </div>

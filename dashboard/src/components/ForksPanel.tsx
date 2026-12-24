@@ -61,6 +61,15 @@ function StatusLabel({ status }: { status: string }) {
   );
 }
 
+/** What a call returned, or how it failed. */
+function Outcome({ value, error }: { value: unknown; error?: string | null }) {
+  return (
+    <pre className="code-block" style={error ? { color: "var(--status-critical)" } : undefined}>
+      {error ?? asText(value)}
+    </pre>
+  );
+}
+
 function CallDetail({ call }: { call: ForkCall }) {
   const result = answered(call);
   return (
@@ -75,9 +84,7 @@ function CallDetail({ call }: { call: ForkCall }) {
       </div>
       <pre className="code-block">{asText(asked(call.inputs ?? {}))}</pre>
       {call.error ? (
-        <pre className="code-block" style={{ color: "var(--status-critical)" }}>
-          {call.error}
-        </pre>
+        <Outcome value={null} error={call.error} />
       ) : (
         result != null && (
           <>
@@ -151,11 +158,11 @@ function ForkDetail({ forkId }: { forkId: string }) {
       <div className="fork-detail__change">
         <div>
           <div className="inspector__section-label">Recorded result</div>
-          <pre className="code-block">{asText(fork.forked_at.recorded)}</pre>
+          <Outcome value={fork.forked_at.recorded} error={fork.forked_at.recorded_error} />
         </div>
         <div>
           <div className="inspector__section-label">Changed to</div>
-          <pre className="code-block">{asText(fork.forked_at.changed_to)}</pre>
+          <Outcome value={fork.forked_at.changed_to} error={fork.forked_at.changed_to_error} />
         </div>
       </div>
 
@@ -203,7 +210,9 @@ function ForkRow({
     >
       <span className="step-rail__idx">#{fork.forked_at.seq}</span>
       <span className="mono">{fork.forked_at.name}</span>
-      <span className="fork-row__change">&rarr; {asText(fork.forked_at.changed_to)}</span>
+      <span className="fork-row__change">
+        &rarr; {fork.forked_at.changed_to_error ?? asText(fork.forked_at.changed_to)}
+      </span>
       <span className="muted fork-row__cost">
         {fork.live_calls} real call{fork.live_calls === 1 ? "" : "s"} · ${fork.cost_usd.toFixed(4)}{" "}
         · {new Date(fork.created_at).toLocaleString()}
@@ -247,9 +256,9 @@ export default function ForksPanel({ runId }: { runId: string }) {
       })}
       <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
         {data.forks.length === 0 && "No fork of this run has been saved yet. "}A fork replays the
-        run up to one call, gives that call a different result, and carries on from there. It runs
-        your agent&apos;s code, so it is made where that code is. SEQ is the # of a model, tool or
-        memory-read call above:
+        run up to one call, gives that call a different result (or, with --error, makes it fail),
+        and carries on from there. It runs your agent&apos;s code, so it is made where that code is.
+        SEQ is the # of a model, tool or memory-read call above:
       </p>
       <div className="row" style={{ gap: 8 }}>
         <code className="code-block" style={{ flex: 1 }}>

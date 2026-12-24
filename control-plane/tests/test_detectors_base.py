@@ -51,6 +51,39 @@ def _llm_call(*, seq: int, cost_usd: float, tokens_in: int, tokens_out: int) -> 
     )
 
 
+_DOWN = {"type": "ConnectionError", "message": "down"}
+
+
+def _failed(event: Event, **error: str) -> Event:
+    raw = event.model_dump(mode="json", by_alias=True, exclude_unset=True)
+    raw["payload"]["error"] = {**_DOWN, **error}
+    raw["payload"]["result" if event.kind == "tool.call" else "response"] = None
+    return EventAdapter.validate_python(raw)
+
+
+def test_run_window__a_failed_model_call_is_not_a_cost_sample() -> None:
+    """At a cost of 0 it would halve the average, and an ordinary call after
+    a failure would pass for a cost spike."""
+    window = RunWindow(_RUN_ID)
+    window.record(_llm_call(seq=1, cost_usd=0.1, tokens_in=1, tokens_out=1))
+    window.record(_failed(_llm_call(seq=2, cost_usd=0, tokens_in=0, tokens_out=0)))
+    assert list(window.recent_llm_costs) == [0.1]
+    assert len(window.recent_llm_exchanges) == 1
+    assert len(window.recent_boundaries) == 2, "it was still made"
+
+
+def test_run_window__failed_tool_calls_are_told_apart_by_their_error() -> None:
+    window = RunWindow(_RUN_ID)
+    call = _tool_call(seq=1, fingerprint=f"sha256:{'b' * 64}")
+    window.record(_failed(call))
+    window.record(_failed(_tool_call(seq=2, fingerprint=f"sha256:{'c' * 64}")))
+    window.record(
+        _failed(_tool_call(seq=3, fingerprint=f"sha256:{'d' * 64}"), message="no key")
+    )
+    first, same, other = window.recent_tool_result_keys
+    assert first == same != other
+
+
 def _tool_call(*, seq: int, fingerprint: str) -> Event:
     return _event(
         event_id=f"evt_tool_{seq}",

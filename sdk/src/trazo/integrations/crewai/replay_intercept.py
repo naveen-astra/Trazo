@@ -30,6 +30,7 @@ from __future__ import annotations
 import contextvars
 import functools
 import inspect
+import json
 import threading
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
@@ -98,6 +99,9 @@ class _ModelAnswers:
                 self._public.report.record_divergence(divergence)
             raise
 
+    def deliver(self, answer: dict[str, Any]) -> dict[str, Any]:
+        return self._public.deliver(answer)
+
 
 class _ToolAnswers:
     """Recorded tool results, matched by tool name and arguments."""
@@ -106,15 +110,42 @@ class _ToolAnswers:
         self._substituter = substituter
         self._lock = threading.Lock()
         self._used: set[str] = set()
+        # The failure each tool use now under way was answered with.
+        self._failing: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def new_use(self, name: str) -> None:
+        """CrewAI is starting another use of the tool called ``name``."""
+        with self._lock:
+            for key in [key for key in self._failing if key[0] == name]:
+                del self._failing[key]
 
     def _recorded_args(self, event: RecordedEvent) -> Any:
         return self._substituter.resolve(event.payload.get("args", {}))
 
     def answer(self, tool: BaseTool, args: dict[str, Any]) -> Any:
-        """The tool's recorded result, or a ``ForkCall`` to run it for."""
+        """The tool's recorded result, or a ``ForkCall`` to run it for.
+        Raises the recorded error if the tool failed.
+
+        CrewAI may run a tool that fails a second time before it reports the
+        failure, once, so within one use a failure is given again."""
         name = sanitize_tool_name(tool.name)
+        use = (name, json.dumps(args, sort_keys=True, default=str))
+        with self._lock:
+            answer: Any = self._failing.get(use)
+        if answer is None:
+            answer = self._choose(tool, name, args)
+        if isinstance(answer, ForkCall):
+            return answer
+        if answer.get("error"):
+            with self._lock:
+                self._failing[use] = answer
+        return _without_format_reminder(self._substituter.deliver(answer)["result"])
+
+    def _choose(
+        self, tool: BaseTool, name: str, args: dict[str, Any]
+    ) -> dict[str, Any] | ForkCall:
         if isinstance(self._substituter, ForkSubstituter):
-            chosen = self._substituter.choose(
+            return self._substituter.choose(
                 "tool.call",
                 tool_call_inputs(name, args),
                 lambda event: (
@@ -122,9 +153,6 @@ class _ToolAnswers:
                     and self._same(tool, event, args)
                 ),
             )
-            if isinstance(chosen, ForkCall):
-                return chosen
-            return _without_format_reminder(chosen["result"])
         with self._lock:
             calls = [
                 event
@@ -142,9 +170,7 @@ class _ToolAnswers:
                     "tool.call", tool_call_inputs(name, args)
                 )
             self._used.add(match.event_id)
-        return _without_format_reminder(
-            self._substituter.recorded_result(match)["result"]
-        )
+        return self._substituter.recorded_result(match)
 
     def _same(self, tool: BaseTool, event: RecordedEvent, args: dict[str, Any]) -> bool:
         """The recording holds the arguments as the model wrote them; the
@@ -227,6 +253,10 @@ def _answer_model_call(
     try:
         with llm_call_context():
             llm._emit_call_started_event(messages=messages, **context)  # type: ignore[arg-type]
+            if recorded.get("error"):
+                message = str(recorded["error"].get("message", ""))
+                llm._emit_call_failed_event(error=message, **context)
+                models.deliver(recorded)
             llm._emit_call_completed_event(
                 response=recorded["response"],
                 call_type=LLMCallType.LLM_CALL,
@@ -301,7 +331,10 @@ def _run_tool_for_real(
 
 
 def _guarded_emit(
-    original: Callable[..., Any], substituter: Substituter, answered_tools: set[str]
+    original: Callable[..., Any],
+    substituter: Substituter,
+    answered_tools: set[str],
+    tool_answers: _ToolAnswers,
 ) -> Callable[..., Any]:
     def emit(source: Any, event: Any, *args: Any, **kwargs: Any) -> Any:
         if isinstance(event, LLMCallStartedEvent) and not _answering.get():
@@ -312,6 +345,7 @@ def _guarded_emit(
                 raise substituter.refuse(
                     "tool.call", tool_call_inputs(name, event.tool_args)
                 )
+            tool_answers.new_use(name)
         if isinstance(event, MemoryQueryStartedEvent):
             raise substituter.refuse(
                 "memory.read",
@@ -404,7 +438,10 @@ def answered_from_recording(
                 patched_models.append((cls, name, original))
                 setattr(cls, name, wrap(original))
         crewai_event_bus.emit = _guarded_emit(  # type: ignore[method-assign]
-            original_emit, substituter, {sanitize_tool_name(t.name) for t in tools}
+            original_emit,
+            substituter,
+            {sanitize_tool_name(t.name) for t in tools},
+            tool_answers,
         )
         with tool_bodies_replaced(tools, answer_tool):
             yield

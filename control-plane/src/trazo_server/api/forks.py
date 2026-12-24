@@ -35,6 +35,9 @@ class ForkPoint(BaseModel):
     name: str
     recorded: Any = None
     changed_to: Any = None
+    # In place of a value, if that call failed or was made to fail.
+    recorded_error: str | None = None
+    changed_to_error: str | None = None
 
 
 class ForkCall(BaseModel):

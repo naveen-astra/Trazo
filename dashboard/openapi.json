@@ -2344,6 +2344,28 @@
           },
           "changed_to": {
             "title": "Changed To"
+          },
+          "recorded_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded Error"
+          },
+          "changed_to_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed To Error"
           }
         },
         "type": "object",

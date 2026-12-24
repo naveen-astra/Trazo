@@ -18,12 +18,16 @@ shipped as a new event; replays are read-only over history
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Protocol, TypeVar
 
+import structlog
+
 from trazo.core.context import current_agent_id, current_run_context, current_step_id
+from trazo.core.failures import FAILABLE_KINDS, failed_result, is_control_flow
 from trazo.core.fingerprint import FINGERPRINTED_KINDS, fingerprint_for
 from trazo.core.fork import ForkCall
 from trazo.core.redactor import Redactor
@@ -33,6 +37,8 @@ from trazo.core.ulid import new_event_id
 from trazo.errors import NoActiveRunError, ReplayNotConfiguredError
 
 T = TypeVar("T", bound=dict[str, Any])
+
+log = structlog.get_logger(__name__)
 
 
 class RecorderMode(Enum):
@@ -95,17 +101,13 @@ class Recorder:
         """Execute ``execute_fn`` for real and record one event combining
         ``inputs`` with whatever result fields it returns.
 
-        On failure, ``execute_fn``'s exception propagates untouched and no
-        event is recorded for the failed attempt: synthesizing a schema-
-        valid error payload needs kind-specific knowledge only the adapter
-        has (e.g. tool.call's ``status``/``error`` fields don't exist on
-        llm.call). An adapter that wants an error event should catch the
-        exception itself and call ``emit``/``boundary`` again with a
-        payload it knows is complete for that kind.
+        On failure, ``execute_fn``'s exception propagates untouched, after
+        the failed attempt is recorded (``record_failure``).
 
         In REPLAY mode, ``execute_fn`` is never called: the Substituter
         answers from the loaded bundle (or raises ``ReplayDivergence`` in
-        strict mode) instead. A fork is the exception: see ``core/fork.py``.
+        strict mode) instead, and a call that was recorded as failed fails
+        again. A fork is the exception: see ``core/fork.py``.
         """
         if self.mode is RecorderMode.REPLAY:
             if self.substituter is None:
@@ -115,7 +117,7 @@ class Recorder:
                 )
             answer = self.substituter.answer(kind, inputs)
             if not isinstance(answer, ForkCall):
-                return answer  # type: ignore[return-value]
+                return self.substituter.deliver(answer)  # type: ignore[return-value]
             try:
                 made = execute_fn()
             except Exception as exc:
@@ -123,13 +125,47 @@ class Recorder:
                 raise
             answer.finish(made)
             return made
-        result = execute_fn()
+        started = time.monotonic()
+        try:
+            result = execute_fn()
+        except Exception as exc:
+            latency_ms = (time.monotonic() - started) * 1000
+            self.record_failure(kind, inputs, exc, latency_ms=latency_ms)
+            raise
+        self._ship_call(kind, inputs, result)
+        return result
+
+    def record_failure(
+        self,
+        kind: str,
+        inputs: dict[str, Any],
+        error: BaseException,
+        *,
+        latency_ms: float,
+    ) -> None:
+        """Record a call that was made and raised ``error``. Never raises:
+        the caller is about to pass ``error`` on, and that is the one the
+        agent has to see. Memory calls are skipped, because their schema has
+        no place for an error."""
+        if kind not in FAILABLE_KINDS or is_control_flow(error):
+            return
+        if current_run_context() is None:
+            return
+        try:
+            self._ship_call(
+                kind, inputs, failed_result(kind, error, latency_ms=latency_ms)
+            )
+        except Exception as exc:
+            log.warning("recorder.failure_not_recorded", kind=kind, error=str(exc))
+
+    def _ship_call(
+        self, kind: str, inputs: dict[str, Any], result: dict[str, Any]
+    ) -> None:
         payload: dict[str, Any] = {**inputs, **result}
         fingerprint = (
             fingerprint_for(kind, payload) if kind in FINGERPRINTED_KINDS else None
         )
         self._ship_event(kind, payload, fingerprint=fingerprint)
-        return result
 
     def shutdown(
         self, *, timeout: float = RECOMMENDED_SHUTDOWN_TIMEOUT_SECONDS
