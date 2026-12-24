@@ -110,7 +110,7 @@ Run these from your own machine, not the server:
 ```bash
 # HTTPS works and the certificate is valid
 curl -sS https://trazo.example.com/healthz
-# -> {"status":"ok","version":"0.1.0"}
+# -> {"status":"ok","version":"0.1.1"}
 
 # HTTP redirects to HTTPS
 curl -sI http://trazo.example.com | head -1
