@@ -289,7 +289,7 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         **kwargs: Any,
     ) -> None:
         self._parents[run_id] = parent_run_id
-        provider, model = _provider_and_model(serialized, kwargs)
+        provider, model = _provider_and_model(serialized, kwargs, metadata)
         flat_messages = [
             to_json_safe(message) for batch in messages for message in batch
         ]
@@ -320,7 +320,7 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         """Text-completion (non-chat) models, which are not recorded: replay
         has no answer for one and must not call it."""
         if self.is_replaying:
-            _provider, model = _provider_and_model(serialized, kwargs)
+            _provider, model = _provider_and_model(serialized, kwargs, metadata)
             self._armed_for_raise = True
             raise self.refuse_llm(model, "text-completion models are not recorded")
 
@@ -502,7 +502,9 @@ class TrazoCallbackHandler(BaseCallbackHandler):
 
 
 def _provider_and_model(
-    serialized: dict[str, Any] | None, kwargs: dict[str, Any]
+    serialized: dict[str, Any] | None,
+    kwargs: dict[str, Any],
+    metadata: dict[str, Any] | None,
 ) -> tuple[str, str]:
     class_name = "unknown"
     if serialized and serialized.get("id"):
@@ -511,6 +513,8 @@ def _provider_and_model(
     model = (
         invocation_params.get("model")
         or invocation_params.get("model_name")
+        # Some classes (ChatOllama, ChatGroq) name their model only here.
+        or (metadata or {}).get("ls_model_name")
         or "unknown"
     )
     return class_name, model

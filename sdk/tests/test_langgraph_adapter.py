@@ -12,6 +12,9 @@ from typing import Any
 
 import httpx
 from agents.research_assistant import ToyState, build_toy_graph, initial_state
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 
@@ -333,3 +336,33 @@ def test_instrument__policy_denied_tool_call_never_actually_executes() -> None:
     assert raised, "PolicyDenied must propagate out of .invoke()"
     assert counters.llm_calls == 1, "the plan node's LLM call is ungoverned, unaffected"
     assert counters.tool_calls == 0, "the tool's real body must never have run"
+
+
+class _NamedOnlyInMetadata(BaseChatModel):
+    """Like ChatOllama and ChatGroq: a ``model`` that LangChain reports in the
+    call's metadata and not among its parameters."""
+
+    model: str
+
+    @property
+    def _llm_type(self) -> str:
+        return "named"
+
+    def _generate(self, *args: Any, **kwargs: Any) -> ChatResult:
+        reply = ChatGeneration(message=AIMessage("hi"))
+        return ChatResult(generations=[reply])
+
+
+def test_instrument__names_a_model_langchain_only_reports_in_metadata() -> None:
+    context_init(project="toy-agent-test")
+    shipper = _FakeShipper()
+    model = _NamedOnlyInMetadata(model="qwen2.5:3b")
+    graph = StateGraph(dict)
+    graph.add_node("ask", lambda state: {"said": model.invoke("hello").content})
+    graph.add_edge(START, "ask")
+    graph.add_edge("ask", END)
+
+    instrument(graph.compile(), recorder=Recorder(shipper=shipper)).invoke({"a": 1})
+
+    (call,) = _events_by_kind(shipper.enqueued, "llm.call")
+    assert call["payload"]["model"] == "qwen2.5:3b"
