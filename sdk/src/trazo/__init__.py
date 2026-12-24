@@ -15,7 +15,7 @@ from trazo.decorators import (
 )
 from trazo.errors import PolicyDenied
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 
 def init(

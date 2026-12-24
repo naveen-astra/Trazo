@@ -3,7 +3,7 @@
 **Observability, replay, and governance for multi-agent AI systems.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Status](https://img.shields.io/badge/version-0.1.1-blue)
+![Status](https://img.shields.io/badge/version-0.1.2-blue)
 ![Python](https://img.shields.io/badge/python-3.10%20--%203.13-blue)
 
 Trazo records what an autonomous agent actually did — every model call, tool
@@ -844,7 +844,7 @@ automatically on every start.
 
 ## Project status
 
-Version 0.1.1. All seven development phases are code-complete, with passing test
+Version 0.1.2. All seven development phases are code-complete, with passing test
 suites, working end to end against a live stack.
 
 | Component | Status |
