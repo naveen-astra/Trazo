@@ -19,11 +19,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
 
 from trazo_server.api import live as live_module
 from trazo_server.api.deps import get_trace_store
 from trazo_server.api.live import (
+    KEEPALIVE_COMMENT,
+    OPENING_COMMENT,
     firehose_resume,
     parse_resume_position,
     stream_project_events,
@@ -472,6 +475,9 @@ async def test_live_run_endpoint__streams_sse_and_completes_for_a_finished_run(
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["x-accel-buffering"] == "no"
+    # First, so a proxy that waits for a body byte lets the headers through.
+    assert response.text.startswith(OPENING_COMMENT)
     assert "id: 0" in response.text
     assert "run.started" in response.text
     assert "id: 1" in response.text
@@ -492,6 +498,52 @@ async def test_live_run_endpoint__last_event_id_header_resumes(
 
     assert "run.started" not in response.text
     assert "run.finished" in response.text
+
+
+async def test_live_firehose_endpoint__says_something_before_any_event(
+    trace_store: InMemoryTraceStore,
+) -> None:
+    """With no events a proxy could hold back the headers, and the dashboard
+    showed "offline" on a healthy, quiet server. The endpoint is called
+    directly: over TestClient the endless stream would never return."""
+    request = Request({"type": "http", "headers": []})
+
+    response = await live_module.live_firehose(request, trace_store, tail=True)
+    body = response.body_iterator
+
+    assert await asyncio.wait_for(anext(body), 2) == OPENING_COMMENT  # type: ignore[arg-type]
+    assert response.headers["x-accel-buffering"] == "no"
+    await body.aclose()  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize("stream", [stream_run_events, stream_project_events])
+async def test_streams__send_keepalives_only_while_idle(stream: Any) -> None:
+    """Proxies close a connection that stays silent too long."""
+    store = InMemoryTraceStore()
+    await store.upsert_run(_run())
+    await store.upsert_events([_event(seq=0, event_id="evt_0")])
+    now = 0.0
+
+    async def advance() -> bool:
+        nonlocal now
+        now += 10.0
+        return now > 60.0
+
+    chunks = await _collect(
+        stream(
+            store,
+            "run_1" if stream is stream_run_events else "proj_1",
+            after=None,
+            is_disconnected=advance,
+            poll_interval=0,
+            keepalive=15.0,
+            clock=lambda: now,
+        )
+    )
+
+    # The event at t=10, then silence: a comment at t=30 and t=50.
+    assert "evt_0" in chunks[0]
+    assert chunks[1:] == [KEEPALIVE_COMMENT, KEEPALIVE_COMMENT]
 
 
 async def test_firehose_resolves_the_project_filter_by_name() -> None:

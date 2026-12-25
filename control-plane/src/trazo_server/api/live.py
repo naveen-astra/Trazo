@@ -45,6 +45,16 @@ LATE_EVENT_GRACE_SECONDS = 3.0
 # transactions in flight at the same moment, so this is generous.
 FIREHOSE_LOOKBACK_ROWS = 1000
 
+# A stream with nothing to say still has to say something. Some proxies hold
+# back even the response headers until the first body byte, so a dashboard on
+# a quiet server showed "offline" until an event happened to arrive; and most
+# close a connection that stays silent too long (nginx after 60 s by default).
+# Lines starting with a colon are SSE comments, which clients ignore.
+OPENING_COMMENT = ": connected\n\n"
+KEEPALIVE_COMMENT = ": keep-alive\n\n"
+KEEPALIVE_SECONDS = 15.0
+_SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+
 Position = tuple[int, int]
 
 
@@ -98,11 +108,13 @@ async def stream_run_events(
     is_disconnected: Callable[[], Awaitable[bool]],
     poll_interval: float = POLL_INTERVAL_SECONDS,
     late_event_grace: float = LATE_EVENT_GRACE_SECONDS,
+    keepalive: float = KEEPALIVE_SECONDS,
     clock: Callable[[], float] = time.monotonic,
 ) -> AsyncIterator[str]:
     """Yields SSE messages for one run's events, oldest first, resuming
     after ``after``. Closes ``late_event_grace`` seconds after
-    ``run.finished``, or when the client disconnects.
+    ``run.finished``, or when the client disconnects. After ``keepalive``
+    seconds with nothing to send, yields a comment.
 
     Two reads per poll. Events after the cursor, in (seq, sub_seq) order,
     are the bulk of it. But a server event (a detection, a policy decision)
@@ -116,6 +128,7 @@ async def stream_run_events(
     cursor: tuple[int, int | None] | None = after
     sent_server_ids: set[str] = set()
     finished_at: float | None = None
+    last_sent = clock()
 
     if after is not None:
         # Resuming: server events at or behind the resume point were sent
@@ -160,8 +173,13 @@ async def stream_run_events(
 
         if finished_at is not None and clock() - finished_at >= late_event_grace:
             return
-        if not sent_any:
-            await asyncio.sleep(poll_interval)
+        if sent_any:
+            last_sent = clock()
+            continue
+        if clock() - last_sent >= keepalive:
+            yield KEEPALIVE_COMMENT
+            last_sent = clock()
+        await asyncio.sleep(poll_interval)
 
 
 def firehose_resume(
@@ -192,12 +210,15 @@ async def stream_project_events(
     tail: bool = False,
     poll_interval: float = POLL_INTERVAL_SECONDS,
     lookback: int = FIREHOSE_LOOKBACK_ROWS,
+    keepalive: float = KEEPALIVE_SECONDS,
+    clock: Callable[[], float] = time.monotonic,
 ) -> AsyncIterator[str]:
     """Yields SSE messages for every event across every run in a project,
     in the order the store saved them (``ingest_seq``). ``project=None``
     streams every project -- what the dashboard's Overview subscribes to
     when no project filter is set. Never terminates on its own; only a
-    client disconnect ends it.
+    client disconnect ends it. After ``keepalive`` seconds with nothing to
+    send, yields a comment.
 
     Paged by ``ingest_seq``, never by ``event_id``: an id carries the clock
     of the machine that minted it, so with an agent's clock ahead of the
@@ -240,6 +261,7 @@ async def stream_project_events(
             if row.ingest_seq <= cursor:
                 sent.add(row.ingest_seq)
 
+    last_sent = clock()
     while True:
         if await is_disconnected():
             return
@@ -257,8 +279,13 @@ async def stream_project_events(
             sent.add(event.ingest_seq)
             cursor = max(cursor, event.ingest_seq)
             yield _sse_message(str(cursor), _event_out(event))
-        if not events:
-            await asyncio.sleep(poll_interval)
+        if events:
+            last_sent = clock()
+            continue
+        if clock() - last_sent >= keepalive:
+            yield KEEPALIVE_COMMENT
+            last_sent = clock()
+        await asyncio.sleep(poll_interval)
 
 
 @router.get("/live/runs/{run_id}")
@@ -272,6 +299,7 @@ async def live_run(
     async def _generator() -> AsyncIterator[str]:
         SSE_CLIENTS.labels(endpoint="runs").inc()
         try:
+            yield OPENING_COMMENT
             async for chunk in stream_run_events(
                 store,
                 run_id,
@@ -285,7 +313,9 @@ async def live_run(
         finally:
             SSE_CLIENTS.labels(endpoint="runs").dec()
 
-    return StreamingResponse(_generator(), media_type="text/event-stream")
+    return StreamingResponse(
+        _generator(), media_type="text/event-stream", headers=_SSE_HEADERS
+    )
 
 
 @router.get("/live/firehose")
@@ -300,6 +330,7 @@ async def live_firehose(
     async def _generator() -> AsyncIterator[str]:
         SSE_CLIENTS.labels(endpoint="firehose").inc()
         try:
+            yield OPENING_COMMENT
             async for chunk in stream_project_events(
                 store,
                 project,
@@ -311,4 +342,6 @@ async def live_firehose(
         finally:
             SSE_CLIENTS.labels(endpoint="firehose").dec()
 
-    return StreamingResponse(_generator(), media_type="text/event-stream")
+    return StreamingResponse(
+        _generator(), media_type="text/event-stream", headers=_SSE_HEADERS
+    )
