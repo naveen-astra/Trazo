@@ -14,6 +14,7 @@ import threading
 from pathlib import Path
 
 import httpx
+import structlog
 
 from trazo.core.shipper import (
     _POST_TIMEOUT_SECONDS,
@@ -74,7 +75,7 @@ def test_shipper__spools_events_on_post_failure(tmp_path: Path) -> None:
     shipper.flush_and_stop()
 
     assert spool.pending_batch_count() == 1
-    [(_path, events)] = spool.drain()
+    [(_path, events)] = spool.drain(endpoint="http://example.test")
     assert events == [{"seq": 0, "kind": "run.started"}]
 
 
@@ -109,7 +110,9 @@ def test_shipper__kill_9_spool_drain_recovers_all_events(tmp_path: Path) -> None
         {"seq": 0, "kind": "run.started"},
         {"seq": 1, "kind": "step.started"},
     ]
-    assert crashed_process_spool.write(stale_batch) is True
+    assert (
+        crashed_process_spool.write(stale_batch, endpoint="http://example.test") is True
+    )
     assert crashed_process_spool.pending_batch_count() == 1
 
     # "process restarts": a brand-new Shipper, same spool directory, and
@@ -134,6 +137,31 @@ def test_shipper__kill_9_spool_drain_recovers_all_events(tmp_path: Path) -> None
         {"seq": 1, "kind": "step.started"},
         {"seq": 2, "kind": "step.finished"},
     ]
+
+
+def test_shipper__leaves_batches_meant_for_another_server(tmp_path: Path) -> None:
+    """Events queued while one server was down must not turn up on whichever
+    server the next run happens to use."""
+    spool = DiskSpool(tmp_path)
+    spool.write([{"for": "other"}], endpoint="http://other.test")
+    (tmp_path / "1785253732953000000.ndjson").write_text('{"for":"unrecorded"}\n')
+    transport = _RecordingTransport()
+    shipper = Shipper(
+        endpoint="http://example.test",
+        api_key="k",
+        spool=spool,
+        client=_client(transport),
+    )
+
+    with structlog.testing.capture_logs() as logs:
+        shipper.enqueue({"seq": 0})
+        shipper.flush_and_stop()
+
+    assert [request["events"] for request in transport.requests] == [[{"seq": 0}]]
+    assert spool.pending_by_server() == {"http://other.test": 1, None: 1}
+    # Only the unrecorded one needs the user; the other waits for its server.
+    [held] = [log for log in logs if log["event"] == "shipper.spool_batches_held"]
+    assert held["count"] == 1
 
 
 def test_shipper__spool_full_drops_with_warning_not_a_crash(tmp_path: Path) -> None:
@@ -167,7 +195,7 @@ def test_shipper__spool_full_drops_with_warning_not_a_crash(tmp_path: Path) -> N
 
 def test_recommended_shutdown_timeout__covers_two_full_post_attempts() -> None:
     """TRZ-P3-03: one flush cycle can need two full POST attempts against
-    an unreachable endpoint (_drain_spool()'s retry, then the new batch's
+    an unreachable endpoint (send_spooled()'s retry, then the new batch's
     own _post()) — a shutdown()/flush_and_stop() timeout shorter than that
     can return via join()'s own timeout while the daemon thread is still
     mid-POST, and the process exiting anyway then kills it, silently

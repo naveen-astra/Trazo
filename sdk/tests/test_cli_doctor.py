@@ -57,7 +57,7 @@ def test_run_doctor__fails_when_control_plane_unreachable(tmp_path: Path) -> Non
 
 def test_run_doctor__reports_pending_spool_batches(tmp_path: Path) -> None:
     spool_root = tmp_path / "spool"
-    DiskSpool(spool_root).write([{"seq": 0}])
+    DiskSpool(spool_root).write([{"seq": 0}], endpoint="http://example.test")
 
     out = io.StringIO()
     exit_code = run_doctor(
@@ -75,7 +75,9 @@ def test_run_doctor__fails_when_spool_is_full(
         "TRAZO_SPOOL_MAX_MB", "0.000001"
     )  # ~1 byte — any batch overflows it
     spool_root = tmp_path / "spool"
-    DiskSpool(spool_root, max_bytes=1).write([{"seq": 0}])
+    DiskSpool(spool_root, max_bytes=1).write(
+        [{"seq": 0}], endpoint="http://example.test"
+    )
 
     out = io.StringIO()
     exit_code = run_doctor(
@@ -112,3 +114,21 @@ def test_run_doctor__version_unknown_when_unreachable(tmp_path: Path) -> None:
     )
 
     assert "server unknown" in out.getvalue()
+
+
+def test_run_doctor__reports_batches_held_for_other_servers(tmp_path: Path) -> None:
+    spool = DiskSpool(tmp_path)
+    spool.write([{"seq": 0}], endpoint="http://other.test")
+    (tmp_path / "1785253732953000000.ndjson").write_text('{"seq":0}\n')
+
+    out = io.StringIO()
+    exit_code = run_doctor(
+        endpoint="http://example.test", spool_root=tmp_path, out=out, client=_client()
+    )
+
+    assert exit_code == 0
+    printed = out.getvalue()
+    assert "1 held for http://other.test" in printed
+    assert "1 held for an unrecorded server" in printed
+    assert "trazo flush --all" in printed
+    assert "draining on next ship" not in printed

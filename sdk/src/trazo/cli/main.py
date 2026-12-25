@@ -1,6 +1,6 @@
 """``trazo`` CLI entry point (TRZ-P2-08, replay/verify added TRZ-P4-06):
-argparse dispatcher for ``tail``, ``doctor``, ``replay``, ``verify`` and
-``fork``.
+argparse dispatcher for ``tail``, ``doctor``, ``flush``, ``replay``,
+``verify`` and ``fork``.
 Registered as the ``trazo`` console script (pyproject.toml
 ``[project.scripts]``).
 """
@@ -13,6 +13,7 @@ import sys
 from collections.abc import Sequence
 
 from trazo.cli.doctor import run_doctor
+from trazo.cli.flush import run_flush
 from trazo.cli.replay import (
     add_fork_arguments,
     check_fork_arguments,
@@ -42,6 +43,16 @@ def _build_parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser(
         "doctor", help="check connectivity, spool status, version skew"
+    )
+
+    flush_parser = subparsers.add_parser(
+        "flush", help="send events queued on disk for this server now"
+    )
+    flush_parser.add_argument(
+        "--all",
+        action="store_true",
+        dest="any_server",
+        help="also send events queued for other or unrecorded servers",
     )
 
     replay_parser = subparsers.add_parser(
@@ -90,6 +101,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         except KeyboardInterrupt:
             return 130
+
+    if args.command == "flush":
+        return run_flush(
+            endpoint=args.endpoint,
+            api_key=os.environ.get("TRAZO_API_KEY"),
+            any_server=args.any_server,
+        )
 
     if args.command == "replay":
         return run_replay(

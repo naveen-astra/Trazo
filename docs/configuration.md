@@ -12,7 +12,7 @@
 | `TRAZO_POLICY_FAIL` | `open` | Behavior when policy evaluation fails or times out: `open` allows, `closed` blocks |
 | `TRAZO_POLICY_SCOPE` | `write,external` | Extra comma-separated side-effect classes to govern |
 | `TRAZO_REDACT_KEYS` | built-in set | Extra comma-separated key substrings to redact, on top of `api_key`, `authorization`, `password`, and similar |
-| `TRAZO_SPOOL_MAX_MB` | `256` | Disk spool cap before the oldest batches are dropped |
+| `TRAZO_SPOOL_MAX_MB` | `256` | Size limit of the on-disk queue of [unsent events](cli.md#queued-events); once full, new events that cannot be sent are dropped |
 | `TRAZO_PRICING_FILE` | none | JSON file of `{"model-prefix": [input, output]}` USD-per-million prices, merged over the built-in table used to estimate `cost_usd` |
 
 `observe` is the recommended way to introduce policies to an existing system:

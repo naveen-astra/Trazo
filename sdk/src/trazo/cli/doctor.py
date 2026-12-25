@@ -4,7 +4,8 @@ Three independent checks, each printed with a PASS/WARN/FAIL marker:
 
 - **connectivity**: can we reach the control plane's ``GET /healthz``?
 - **spool**: how many batches are queued in the local disk spool
-  (``trazo.core.spool.DiskSpool``, TRZ-P2-03), and is it full?
+  (``trazo.core.spool.DiskSpool``, TRZ-P2-03), for this server and for
+  others, and is it full?
 - **version**: does the installed SDK's ``__version__`` match the control
   plane's reported version?
 
@@ -22,7 +23,7 @@ from typing import NamedTuple, TextIO
 import httpx
 
 from trazo import __version__ as sdk_version
-from trazo.core.spool import DiskSpool, max_bytes_from_env
+from trazo.core.spool import DiskSpool, max_bytes_from_env, server_of
 
 _DEFAULT_SPOOL_ROOT = Path(".trazo/spool")
 
@@ -62,20 +63,26 @@ def _check_connectivity(
     ), server_version
 
 
-def _check_spool(spool_root: Path) -> CheckResult:
+def _check_spool(spool_root: Path, endpoint: str) -> CheckResult:
     spool = DiskSpool(spool_root, max_bytes=max_bytes_from_env())
     pending = spool.pending_batch_count()
     if spool.is_full():
         return CheckResult(
             "spool", False, f"{spool_root} is FULL ({pending} batches queued)"
         )
-    if pending:
-        return CheckResult(
-            "spool",
-            True,
-            f"{spool_root}: {pending} batch(es) queued, draining on next ship",
-        )
-    return CheckResult("spool", True, f"{spool_root}: empty")
+    if not pending:
+        return CheckResult("spool", True, f"{spool_root}: empty")
+
+    by_server = spool.pending_by_server()
+    here = by_server.pop(server_of(endpoint), 0)
+    parts = []
+    if here:
+        parts.append(f"{here} batch(es) queued, draining on next ship")
+    for server, count in by_server.items():
+        parts.append(f"{count} held for {server or 'an unrecorded server'}")
+    if by_server:
+        parts.append("`trazo flush --all` sends held batches to this server")
+    return CheckResult("spool", True, f"{spool_root}: {'; '.join(parts)}")
 
 
 def _check_version(server_version: str | None) -> CheckResult:
@@ -104,7 +111,11 @@ def run_doctor(
     """Run all checks, print a PASS/WARN/FAIL line per check, return an
     exit code (0 if nothing is a hard failure)."""
     connectivity, server_version = _check_connectivity(endpoint, client)
-    checks = [connectivity, _check_spool(spool_root), _check_version(server_version)]
+    checks = [
+        connectivity,
+        _check_spool(spool_root, endpoint),
+        _check_version(server_version),
+    ]
 
     for check in checks:
         marker = "PASS" if check.ok else "FAIL"

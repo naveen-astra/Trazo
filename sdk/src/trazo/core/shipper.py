@@ -2,7 +2,8 @@
 ingest API, spools on failure (SDK.md §2).
 
 Flush triggers, whichever first: 200 events, 1 MB, or 500 ms. A spool
-drain is attempted before every new ship. This class embodies both the
+drain is attempted before every new ship, of batches spooled for this
+server only. This class embodies both the
 "EventBuffer" and "Shipper" boxes from SDK.md §2's diagram — the batching
 buffer has no independent behavior worth a separate class, so it lives
 here as the queue-draining loop.
@@ -34,7 +35,7 @@ FLUSH_INTERVAL_SECONDS = 0.5
 _POST_TIMEOUT_SECONDS = 10.0
 
 # A single flush cycle can need two full POST attempts against an
-# unreachable endpoint — _drain_spool() retrying a previously-failed batch,
+# unreachable endpoint — send_spooled() retrying a previously-failed batch,
 # then _post() for the new one — each up to _POST_TIMEOUT_SECONDS. Found
 # empirically (TRZ-P3-03): a shutdown()/flush_and_stop() timeout shorter
 # than this can return via its join() timeout while the daemon Shipper
@@ -73,6 +74,7 @@ class Shipper:
             target=self._run, name="trazo-shipper", daemon=True
         )
         self._stopped = False
+        self._warned_unaddressed = False
         if autostart:
             self.start()
 
@@ -130,16 +132,46 @@ class Shipper:
                 return
 
     def _flush(self, events: list[dict[str, Any]]) -> None:
-        self._drain_spool()
-        if not self._post(events) and not self._spool.write(events):
+        self._warn_unaddressed()
+        self.send_spooled()
+        if not self._post(events) and not self._spool.write(
+            events, endpoint=self._endpoint
+        ):
             log.warning("shipper.dropped_events_spool_full", count=len(events))
 
-    def _drain_spool(self) -> None:
-        for path, spooled_events in self._spool.drain():
-            if self._post(spooled_events):
-                self._spool.remove(path)
-            else:
+    def send_spooled(self, *, any_server: bool = False) -> int:
+        """Send the batches spooled for this server, oldest first, stopping
+        at the first failure; returns how many went. ``any_server`` also
+        sends the ones meant for another server, or with none recorded.
+
+        Called on the shipper thread; only call it directly on a Shipper
+        that was never started."""
+        batches = (
+            self._spool.drain_all()
+            if any_server
+            else self._spool.drain(endpoint=self._endpoint)
+        )
+        sent = 0
+        for path, spooled_events in batches:
+            if not self._post(spooled_events):
                 break  # still failing; retry the whole spool next cycle
+            self._spool.remove(path)
+            sent += 1
+        return sent
+
+    def _warn_unaddressed(self) -> None:
+        """Say once that batches from 0.4.0 or earlier are being held, so
+        upgrading does not strand them silently."""
+        if self._warned_unaddressed:
+            return
+        self._warned_unaddressed = True
+        held = self._spool.pending_by_server().get(None, 0)
+        if held:
+            log.warning(
+                "shipper.spool_batches_held",
+                count=held,
+                reason="no server recorded; `trazo flush --all` sends them",
+            )
 
     def _post(self, events: list[dict[str, Any]]) -> bool:
         try:
