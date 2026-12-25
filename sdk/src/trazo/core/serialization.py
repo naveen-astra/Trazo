@@ -18,6 +18,7 @@ fidelity impossible to achieve.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from typing import Any
 
@@ -73,6 +74,23 @@ def to_json_safe(value: Any) -> Any:
     ``serialize_state``, without the hash-exclusion bookkeeping."""
     serialized, _native = _try_serialize_value(value)
     return serialized
+
+
+def to_wire_safe(value: Any) -> Any:
+    """``value`` with whatever JSON cannot carry replaced: NaN and infinity
+    by the ``$unrepresentable`` marker, half of a surrogate pair by "?",
+    odd dictionary keys by their text."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return {"$unrepresentable": repr(value)}
+    if isinstance(value, str):
+        return value.encode("utf-8", "replace").decode("utf-8")
+    if isinstance(value, dict):
+        return {to_wire_safe(str(k)): to_wire_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [to_wire_safe(item) for item in value]
+    if value is None or isinstance(value, (int, float)):
+        return value
+    return {"$unrepresentable": to_wire_safe(repr(value))}
 
 
 def hash_state(

@@ -25,6 +25,7 @@ from typing import Any
 import httpx
 import structlog
 
+from trazo.core.serialization import to_wire_safe
 from trazo.core.spool import DiskSpool
 
 log = structlog.get_logger(__name__)
@@ -36,13 +37,48 @@ _POST_TIMEOUT_SECONDS = 10.0
 
 # A single flush cycle can need two full POST attempts against an
 # unreachable endpoint — send_spooled() retrying a previously-failed batch,
-# then _post() for the new one — each up to _POST_TIMEOUT_SECONDS. Found
+# then _deliver() for the new one — each up to _POST_TIMEOUT_SECONDS. Found
 # empirically (TRZ-P3-03): a shutdown()/flush_and_stop() timeout shorter
 # than this can return via its join() timeout while the daemon Shipper
 # thread is still mid-POST, and the process exiting anyway then kills that
 # thread — silently dropping whatever batch it was sending. +5s margin for
 # scheduling/GIL overhead beyond the two raw POST attempts.
 RECOMMENDED_SHUTDOWN_TIMEOUT_SECONDS = 2 * _POST_TIMEOUT_SECONDS + 5.0
+
+
+# Answers that blame the batch itself: sending it again cannot succeed. Any
+# other failure (no answer, a bad key, a server error) may pass, so it waits.
+_PAYLOAD_TOO_LARGE = 413
+_REFUSED = frozenset({_PAYLOAD_TOO_LARGE, 422})
+
+
+def _sendable(event: dict[str, Any]) -> tuple[dict[str, Any], int]:
+    """The event in a form JSON can carry, and its size in bytes. A tool that
+    returns NaN must not cost the run its recording."""
+    try:
+        return event, _size(event)
+    except (TypeError, ValueError):
+        safe: dict[str, Any] = to_wire_safe(event)
+        return safe, _size(safe)
+
+
+def _size(event: dict[str, Any]) -> int:
+    encoded = json.dumps(
+        event, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+    )
+    return len(encoded.encode("utf-8"))
+
+
+def _refused_events(
+    response: httpx.Response, events: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], str]:
+    """The events a 2xx answer turned down one by one, and the first reason."""
+    try:
+        entries = response.json()["rejected"]
+        refused = [events[entry["index"]] for entry in entries]
+        return refused, str(entries[0]["reason"]) if entries else ""
+    except (ValueError, KeyError, IndexError, TypeError):
+        return [], ""
 
 
 @dataclass(frozen=True)
@@ -75,6 +111,7 @@ class Shipper:
         )
         self._stopped = False
         self._warned_unaddressed = False
+        self._refused_count = 0
         if autostart:
             self.start()
 
@@ -110,10 +147,13 @@ class Shipper:
                 if isinstance(item, _StopSignal):
                     stop = True
                 else:
-                    buffer.append(item)
-                    buffer_bytes += len(json.dumps(item, separators=(",", ":")))
+                    event, size = _sendable(item)
+                    buffer.append(event)
+                    buffer_bytes += size
             except queue.Empty:
                 pass
+            except Exception as exc:  # one event must not end the thread
+                log.warning("shipper.dropped_event", error=repr(exc))
 
             time_expired = (time.monotonic() - window_start) >= FLUSH_INTERVAL_SECONDS
             if (
@@ -132,17 +172,20 @@ class Shipper:
                 return
 
     def _flush(self, events: list[dict[str, Any]]) -> None:
-        self._warn_unaddressed()
-        self.send_spooled()
-        if not self._post(events) and not self._spool.write(
-            events, endpoint=self._endpoint
-        ):
-            log.warning("shipper.dropped_events_spool_full", count=len(events))
+        try:
+            self._warn_unaddressed()
+            self.send_spooled()
+        except Exception as exc:  # old events must not hold up new ones
+            log.warning("shipper.spool_send_failed", error=repr(exc))
+        unsent = self._deliver(events)
+        if unsent and not self._spool.write(unsent, endpoint=self._endpoint):
+            log.warning("shipper.dropped_events_spool_full", count=len(unsent))
 
     def send_spooled(self, *, any_server: bool = False) -> int:
         """Send the batches spooled for this server, oldest first, stopping
-        at the first failure; returns how many went. ``any_server`` also
-        sends the ones meant for another server, or with none recorded.
+        when the server cannot take them now; returns how many it accepted
+        in full. ``any_server`` also sends the ones meant for another server,
+        or with none recorded.
 
         Called on the shipper thread; only call it directly on a Shipper
         that was never started."""
@@ -153,10 +196,14 @@ class Shipper:
         )
         sent = 0
         for path, spooled_events in batches:
-            if not self._post(spooled_events):
+            refused_before = self._refused_count
+            unsent = self._deliver([_sendable(event)[0] for event in spooled_events])
+            if unsent:
+                if len(unsent) < len(spooled_events):
+                    self._spool.replace(path, unsent)
                 break  # still failing; retry the whole spool next cycle
             self._spool.remove(path)
-            sent += 1
+            sent += self._refused_count == refused_before
         return sent
 
     def _warn_unaddressed(self) -> None:
@@ -173,15 +220,48 @@ class Shipper:
                 reason="no server recorded; `trazo flush --all` sends them",
             )
 
-    def _post(self, events: list[dict[str, Any]]) -> bool:
+    def _deliver(self, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Send one batch. Returns the events to try again later: none if the
+        server took them, or refused them for good (those are set aside)."""
         try:
             response = self._client.post(
                 f"{self._endpoint}/v1/ingest/events",
                 json={"events": events},
                 headers={"Authorization": f"Bearer {self._api_key}"},
             )
-            response.raise_for_status()
-            return True
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
             log.warning("shipper.post_failed", count=len(events), error=str(exc))
-            return False
+            return events
+
+        if response.is_success:
+            refused, reason = _refused_events(response, events)
+            self._set_aside(refused, reason)
+            return []
+        if response.status_code == _PAYLOAD_TOO_LARGE and len(events) > 1:
+            middle = len(events) // 2
+            unsent = self._deliver(events[:middle])
+            # No second attempt at a server that just stopped answering.
+            return unsent + (
+                events[middle:] if unsent else self._deliver(events[middle:])
+            )
+        if response.status_code in _REFUSED:
+            self._set_aside(events, f"HTTP {response.status_code}")
+            return []
+        log.warning(
+            "shipper.post_failed",
+            count=len(events),
+            error=f"HTTP {response.status_code}",
+        )
+        return events
+
+    def _set_aside(self, events: list[dict[str, Any]], reason: str) -> None:
+        if not events:
+            return
+        self._refused_count += len(events)
+        kept = self._spool.set_aside(events, endpoint=self._endpoint)
+        log.warning(
+            "shipper.events_refused",
+            count=len(events),
+            reason=reason,
+            kept_in=str(self._spool.set_aside_dir()) if kept else None,
+        )

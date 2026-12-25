@@ -56,11 +56,14 @@ def canonical_json(value: JsonValue) -> bytes:
     been the shortest round-trippable representation since Python 3.1 —
     no custom float formatting needed as long as this stays the only
     serialization path.
+
+    ``surrogatepass`` changes nothing for valid text. It lets a string with
+    half a surrogate pair, which UTF-8 has no bytes for, be hashed at all.
     """
     normalized = _normalize(value)
     return json.dumps(
         normalized, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode("utf-8")
+    ).encode("utf-8", "surrogatepass")
 
 
 def fingerprint_bytes(value: JsonValue) -> str:

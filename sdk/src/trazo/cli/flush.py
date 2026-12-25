@@ -30,7 +30,7 @@ def run_flush(
     client: httpx.Client | None = None,
 ) -> int:
     """Send queued batches to ``endpoint``. Exit code 1 if it did not take
-    every batch it was offered."""
+    every batch it was offered, whole."""
     spool = DiskSpool(spool_root, max_bytes=max_bytes_from_env())
     server = server_of(endpoint)
     waiting = spool.pending_by_server()
@@ -44,6 +44,7 @@ def run_flush(
         client=client,
         autostart=False,
     )
+    aside_before = spool.set_aside_count()
     sent = shipper.send_spooled(any_server=any_server)
 
     print(f"sent {sent} of {offered} queued batch(es) to {server}", file=out)
@@ -53,4 +54,10 @@ def run_flush(
             "--all sends them here too",
             file=out,
         )
-    return 0 if sent == offered else 1
+    aside = spool.set_aside_count() - aside_before
+    if aside:
+        print(
+            f"{aside} file(s) refused or damaged, kept in {spool.set_aside_dir()}",
+            file=out,
+        )
+    return 0 if sent == offered and not aside else 1

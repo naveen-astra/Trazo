@@ -12,6 +12,9 @@
   exception, such as a response object, are lost. An exception type that is not
   loaded at replay is raised as a stand-in of the same name. CrewAI model
   failures all replay as `Exception`.
+- **Some values have no JSON form.** `NaN`, infinity and arbitrary Python objects
+  are recorded as a `$unrepresentable` marker holding their text, and replay
+  returns that marker instead of the original value.
 - **Failed memory calls are not recorded.** Neither are failed calls in runs
   recorded with 0.3.0 or earlier. Replaying past one reports a divergence.
 

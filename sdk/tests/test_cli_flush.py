@@ -98,3 +98,14 @@ def test_main__flush_passes_its_options(
 
     assert main_module.main(["--endpoint", _SERVER, *argv]) == 0
     assert seen == {"endpoint": _SERVER, "api_key": "k", "any_server": any_server}
+
+
+def test_run_flush__reports_refused_batches_as_a_failure(tmp_path: Path) -> None:
+    spool = _spool(tmp_path)
+
+    code, printed, _ = _flush(tmp_path, status=422)
+
+    assert code == 1
+    assert "sent 0 of 1" in printed
+    assert "1 file(s) refused or damaged" in printed
+    assert spool.set_aside_count() == 1

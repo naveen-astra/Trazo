@@ -33,6 +33,13 @@ after the control plane moves to a new address. Events queued by 0.4.0 or
 earlier have no server recorded, so they also wait for `--all`. `trazo doctor`
 shows what is queued, and for which server.
 
+Events the control plane refuses as invalid or too large would be refused every
+time, so they are moved to `.trazo/spool/set-aside` with a warning that gives the
+reason. A queue file that is damaged goes there too, after the events that can
+still be read are sent. Nothing resends or deletes these files. Once the cause is
+fixed, move a file back to `.trazo/spool` to queue it again, or delete it: set-aside
+files count towards `TRAZO_SPOOL_MAX_MB`.
+
 ## Replay commands
 
 `replay`, `verify` and `fork --at` require a registered entrypoint in the same

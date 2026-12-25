@@ -132,3 +132,14 @@ def test_run_doctor__reports_batches_held_for_other_servers(tmp_path: Path) -> N
     assert "1 held for an unrecorded server" in printed
     assert "trazo flush --all" in printed
     assert "draining on next ship" not in printed
+
+
+def test_run_doctor__reports_files_set_aside(tmp_path: Path) -> None:
+    DiskSpool(tmp_path).set_aside([{"seq": 0}], endpoint="http://example.test")
+
+    out = io.StringIO()
+    run_doctor(
+        endpoint="http://example.test", spool_root=tmp_path, out=out, client=_client()
+    )
+
+    assert "1 file(s) set aside in" in out.getvalue()

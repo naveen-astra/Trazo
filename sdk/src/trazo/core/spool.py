@@ -10,6 +10,10 @@ that server sends it. The server is part of the file name --
 events, one per line. A file without one was written by 0.4.0 or earlier:
 nothing says where it was meant to go, so it is kept until ``trazo flush
 --all`` sends it on purpose.
+
+What can never be delivered goes to ``set-aside/`` instead of being retried
+for ever or deleted: events the server refused, and the original of a file
+that could not be read to the end. Moving a file back up queues it again.
 """
 
 from __future__ import annotations
@@ -24,8 +28,13 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
+import structlog
+
+log = structlog.get_logger(__name__)
+
 # Longest encoded URL to put in a file name; file systems stop at 255.
 _MAX_LABEL_LENGTH = 180
+_SET_ASIDE = "set-aside"
 _DEFAULT_MAX_BYTES = 256 * 1024 * 1024
 
 
@@ -55,6 +64,40 @@ def _label_of(path: Path) -> str | None:
     return path.stem.partition("@")[2] or None
 
 
+def _write_whole(path: Path, events: list[dict[str, Any]]) -> None:
+    """Write under a temporary name and rename, so a process killed halfway
+    never leaves a cut-off batch behind."""
+    partial = path.with_suffix(".partial")
+    try:
+        with partial.open("w", encoding="utf-8") as f:
+            for event in events:
+                f.write(json.dumps(event, separators=(",", ":")) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(partial, path)
+    except OSError:
+        partial.unlink(missing_ok=True)
+        raise
+
+
+def _parse(raw: bytes) -> tuple[list[dict[str, Any]], bool]:
+    """The events in a spool file, and whether any line was unreadable."""
+    events: list[dict[str, Any]] = []
+    damaged = False
+    for line in raw.splitlines():
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            event = None
+        if isinstance(event, dict):
+            events.append(event)
+        else:
+            damaged = True
+    return events, damaged
+
+
 class DiskSpool:
     """One spool file per failed batch; oldest-first drain, at-least-once."""
 
@@ -68,19 +111,37 @@ class DiskSpool:
 
     def write(self, events: list[dict[str, Any]], *, endpoint: str) -> bool:
         """Spool one batch that ``endpoint`` did not take. Returns False
-        (dropped, spool full) or True."""
+        (dropped: spool full, or the disk refused it) or True."""
+        return self._add(self._root, events, endpoint)
+
+    def set_aside(self, events: list[dict[str, Any]], *, endpoint: str) -> bool:
+        """Keep events ``endpoint`` refused, where nothing resends them.
+        Same return value as ``write``."""
+        return self._add(self._root / _SET_ASIDE, events, endpoint)
+
+    def replace(self, path: Path, events: list[dict[str, Any]]) -> None:
+        """Shrink a spooled batch to the events still waiting."""
+        _write_whole(path, events)
+
+    def _add(self, folder: Path, events: list[dict[str, Any]], endpoint: str) -> bool:
         if not events or self.is_full():
             return False
-        path = self._root / f"{time.time_ns()}@{_label(endpoint)}.ndjson"
-        with path.open("w", encoding="utf-8") as f:
-            for event in events:
-                f.write(json.dumps(event, separators=(",", ":")) + "\n")
+        stamp = time.time_ns()
+        # Windows' clock can return the same value twice in a row.
+        while (path := folder / f"{stamp}@{_label(endpoint)}.ndjson").exists():
+            stamp += 1
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            _write_whole(path, events)
+        except OSError as exc:
+            log.warning("spool.write_failed", path=str(path), error=str(exc))
+            return False
         return True
 
     def drain(self, *, endpoint: str) -> list[tuple[Path, list[dict[str, Any]]]]:
         """The batches spooled for ``endpoint``, oldest first — does not
         delete them; call ``remove`` per-batch once it's been shipped
-        successfully."""
+        successfully. A damaged file yields the events that can be read."""
         label = _label(endpoint)
         return self._read(p for p in self._batches() if _label_of(p) == label)
 
@@ -94,6 +155,13 @@ class DiskSpool:
     def pending_batch_count(self) -> int:
         return len(self._batches())
 
+    def set_aside_count(self) -> int:
+        """Files in ``set-aside/``."""
+        return len(self._set_aside_files())
+
+    def set_aside_dir(self) -> Path:
+        return self._root / _SET_ASIDE
+
     def pending_by_server(self) -> dict[str | None, int]:
         """Batches waiting per server; ``None`` is those with no server
         recorded."""
@@ -103,13 +171,32 @@ class DiskSpool:
     def _batches(self) -> list[Path]:
         return sorted(self._root.glob("*.ndjson"))
 
+    def _set_aside_files(self) -> list[Path]:
+        return sorted(self.set_aside_dir().glob("*.ndjson"))
+
     def _read(self, paths: Iterable[Path]) -> list[tuple[Path, list[dict[str, Any]]]]:
         batches = []
         for path in paths:
-            lines = path.read_text(encoding="utf-8").splitlines()
-            events = [json.loads(line) for line in lines if line.strip()]
-            batches.append((path, events))
+            try:
+                events, damaged = _parse(path.read_bytes())
+                if damaged:
+                    self._repair(path, events)
+            except OSError as exc:
+                # Locked, or another process just sent it: next time.
+                log.warning("spool.read_failed", path=str(path), error=str(exc))
+                continue
+            if events:
+                batches.append((path, events))
         return batches
 
+    def _repair(self, path: Path, events: list[dict[str, Any]]) -> None:
+        """Keep the damaged original, and queue what could be read of it."""
+        kept = self.set_aside_dir() / path.name
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(path, kept)
+        if events:
+            _write_whole(path, events)
+        log.warning("spool.damaged_file", readable=len(events), kept=str(kept))
+
     def _current_size(self) -> int:
-        return sum(p.stat().st_size for p in self._batches())
+        return sum(p.stat().st_size for p in self._batches() + self._set_aside_files())

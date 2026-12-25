@@ -143,3 +143,74 @@ def test_spool__a_very_long_url_still_gets_a_valid_file_name(tmp_path: Path) -> 
     assert spool.write([{"seq": 0}], endpoint=endpoint) is True
     assert len(spool.drain(endpoint=endpoint)) == 1
     assert spool.drain(endpoint=endpoint + "b") == []
+
+
+def test_spool__a_cut_off_file_yields_its_readable_events_and_is_kept(
+    tmp_path: Path,
+) -> None:
+    """What a process killed halfway through a write used to leave behind."""
+    spool = DiskSpool(tmp_path)
+    spool.write([{"seq": 0}, {"seq": 1}], endpoint=_SERVER)
+    [path] = tmp_path.glob("*.ndjson")
+    cut_off = b'{"seq":0}\n{"se'
+    path.write_bytes(cut_off)
+
+    assert spool.drain(endpoint=_SERVER) == [(path, [{"seq": 0}])]
+
+    [kept] = spool.set_aside_dir().iterdir()
+    assert kept.read_bytes() == cut_off
+    # Repaired once: reading it again finds nothing wrong.
+    assert spool.drain(endpoint=_SERVER) == [(path, [{"seq": 0}])]
+    assert spool.set_aside_count() == 1
+
+
+@pytest.mark.parametrize("content", [b"\x00\xff\x00", b"[1]\n", b"12"])
+def test_spool__an_unreadable_file_is_set_aside_and_the_rest_still_drain(
+    tmp_path: Path, content: bytes
+) -> None:
+    spool = DiskSpool(tmp_path)
+    spool.write([{"seq": 0}], endpoint=_SERVER)
+    [bad] = tmp_path.glob("*.ndjson")
+    bad.write_bytes(content)
+    spool.write([{"seq": 1}], endpoint=_SERVER)
+
+    assert [events for _, events in spool.drain(endpoint=_SERVER)] == [[{"seq": 1}]]
+    assert not bad.exists()
+    assert spool.set_aside_count() == 1
+
+
+def test_spool__a_failed_write_leaves_nothing_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def disk_full(fd: int) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("trazo.core.spool.os.fsync", disk_full)
+
+    assert DiskSpool(tmp_path).write([{"seq": 0}], endpoint=_SERVER) is False
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_spool__batches_written_in_the_same_clock_tick_are_both_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("trazo.core.spool.time.time_ns", lambda: 1)
+    spool = DiskSpool(tmp_path)
+
+    spool.write([{"seq": 0}], endpoint=_SERVER)
+    spool.write([{"seq": 1}], endpoint=_SERVER)
+
+    assert spool.pending_batch_count() == 2
+
+
+def test_spool__set_aside_events_are_not_drained_but_count_as_disk_use(
+    tmp_path: Path,
+) -> None:
+    spool = DiskSpool(tmp_path, max_bytes=5)
+
+    assert spool.set_aside([{"seq": 0}], endpoint=_SERVER) is True
+
+    assert spool.drain_all() == []
+    assert spool.pending_batch_count() == 0
+    assert spool.set_aside_count() == 1
+    assert spool.is_full() is True

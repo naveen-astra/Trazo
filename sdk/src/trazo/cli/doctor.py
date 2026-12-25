@@ -66,11 +66,14 @@ def _check_connectivity(
 def _check_spool(spool_root: Path, endpoint: str) -> CheckResult:
     spool = DiskSpool(spool_root, max_bytes=max_bytes_from_env())
     pending = spool.pending_batch_count()
+    aside = spool.set_aside_count()
     if spool.is_full():
         return CheckResult(
-            "spool", False, f"{spool_root} is FULL ({pending} batches queued)"
+            "spool",
+            False,
+            f"{spool_root} is FULL ({pending} batches queued, {aside} set aside)",
         )
-    if not pending:
+    if not pending and not aside:
         return CheckResult("spool", True, f"{spool_root}: empty")
 
     by_server = spool.pending_by_server()
@@ -82,6 +85,8 @@ def _check_spool(spool_root: Path, endpoint: str) -> CheckResult:
         parts.append(f"{count} held for {server or 'an unrecorded server'}")
     if by_server:
         parts.append("`trazo flush --all` sends held batches to this server")
+    if aside:
+        parts.append(f"{aside} file(s) set aside in {spool.set_aside_dir()}")
     return CheckResult("spool", True, f"{spool_root}: {'; '.join(parts)}")
 
 
