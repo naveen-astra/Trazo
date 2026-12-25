@@ -4,7 +4,7 @@ export default function TracesPage() {
   return (
     <EventFeedPage
       title="Traces"
-      subtitle="newest events across every run"
+      subtitle="The newest 200 events, all projects"
       emptyMessage="No events recorded yet."
     />
   );

@@ -1,164 +1,134 @@
-import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useState } from "react";
 
+import Badge from "../components/Badge";
+import { SegmentedControl, Select } from "../components/Controls";
+import { Loading, LoadError, PageHead } from "../components/Page";
+import RunLink from "../components/RunLink";
 import { usePolicyDecisionsFeed } from "../hooks/useCatalog";
 import { useFilters } from "../lib/filters";
+import { formatDuration, NOT_RECORDED, plural } from "../lib/format";
+import { decisionTone } from "../lib/runStatus";
 
-// Decision colors are the fixed status palette: deny/escalate are states
-// (blocked, needs-a-human), never categorical series identity — and the
-// decision word itself is always the visible label beside the color.
-const DECISION_COLOR: Record<string, string> = {
-  allow: "var(--status-good)",
-  deny: "var(--status-critical)",
-  escalate: "var(--status-warning)",
-};
-const DECISION_OPTIONS = ["allow", "deny", "escalate"];
+const DECISION_OPTIONS = [
+  { value: "", label: "All" },
+  { value: "allow", label: "Allow" },
+  { value: "deny", label: "Deny" },
+  { value: "escalate", label: "Escalate" },
+];
 const FEED_LIMIT = 100;
 
 // Fleet-wide policy-decision feed, GET /v1/policy-decisions — distinct
-// from the Overview's mini-widget (StatsOut.recent_policy_decisions,
-// fixed at 12): this page needs enough rows and real filters to actually
-// audit governance activity, which reusing /v1/stats never gave it.
+// from the Overview's mini-widget: this page needs enough rows and real
+// filters to actually audit governance activity.
 export default function PolicyPage() {
   const { project } = useFilters();
   const [decision, setDecision] = useState("");
   const [policyId, setPolicyId] = useState("");
-  const { data, isLoading, isError, error } = usePolicyDecisionsFeed({
+  const { data, isError, error } = usePolicyDecisionsFeed({
     project: project || undefined,
     decision: decision || undefined,
     policyId: policyId || undefined,
     limit: FEED_LIMIT,
   });
-
   // Policy ids are arbitrary (defined by whatever .rego bundles are
-  // loaded), so there's no fixed enum to offer — populate the filter
-  // from what this page has actually seen, same as any faceted search.
-  const policyIdOptions = useMemo(() => {
-    const ids = new Set((data?.decisions ?? []).map((d) => d.policy_id));
-    return [...ids].sort();
-  }, [data]);
+  // loaded), so there's no fixed enum to offer — the filter lists what the
+  // feed holds without the policy filter, so choosing one keeps the rest.
+  const { data: unfiltered } = usePolicyDecisionsFeed({
+    project: project || undefined,
+    decision: decision || undefined,
+    limit: FEED_LIMIT,
+  });
+  const policyIds = [
+    ...new Set([policyId, ...(unfiltered?.decisions ?? []).map((d) => d.policy_id)]),
+  ]
+    .filter(Boolean)
+    .sort();
 
-  if (isLoading && !data) {
-    return (
-      <div className="page">
-        <p className="muted">Loading policy decisions&hellip;</p>
-      </div>
-    );
-  }
-
-  if (isError || !data) {
-    return (
-      <div className="page">
-        <p style={{ color: "var(--status-critical)" }}>
-          Failed to load policy decisions: {error instanceof Error ? error.message : String(error)}
-        </p>
-      </div>
-    );
-  }
-
-  const decisions = data.decisions;
-  const denialCount = decisions.filter(
-    (d) => d.decision === "deny" || d.decision === "escalate",
-  ).length;
+  const decisions = data?.decisions ?? [];
+  const refused = decisions.filter((d) => d.decision !== "allow").length;
+  const filtered = decision !== "" || policyId !== "";
 
   return (
     <div className="page">
-      <div className="page__head">
-        <h1 className="page__title">Policy</h1>
-        <span className="page__sub">
-          {denialCount} denial{denialCount === 1 ? "" : "s"} of {decisions.length} shown
-        </span>
-        <span style={{ marginLeft: "auto" }} />
-        <label className="select-wrap select-wrap--sm">
-          <select
-            className="select select--sm"
-            value={decision}
-            onChange={(event) => setDecision(event.target.value)}
-          >
-            <option value="">All decisions</option>
-            {DECISION_OPTIONS.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="select-wrap select-wrap--sm">
-          <select
-            className="select select--sm"
-            value={policyId}
-            onChange={(event) => setPolicyId(event.target.value)}
-          >
-            <option value="">All policies</option>
-            {policyIdOptions.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
+      <PageHead
+        title="Policy"
+        sub={
+          data &&
+          `${decisions.length === FEED_LIMIT ? "Newest " : ""}${plural(decisions.length, "decision")}, ${refused} denied or escalated`
+        }
+      >
+        <Select label="Policy" value={policyId} onChange={setPolicyId}>
+          <option value="">All policies</option>
+          {policyIds.map((id) => (
+            <option key={id} value={id}>
+              {id}
+            </option>
+          ))}
+        </Select>
+        <SegmentedControl
+          label="Decision"
+          value={decision}
+          onChange={setDecision}
+          options={DECISION_OPTIONS}
+        />
+      </PageHead>
 
-      <div className="card">
-        {decisions.length === 0 ? (
-          <div className="empty-state">
-            No policy decisions recorded. The SDK evaluates a policy synchronously before every
-            governed action — set <code className="mono">TRAZO_POLICY_MODE=enforce</code> to turn
-            enforcement on.
-          </div>
-        ) : (
-          <div className="table-scroll">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Decision</th>
-                  <th>Policy</th>
-                  <th>Action</th>
-                  <th>Reasons</th>
-                  <th>Run</th>
-                  <th>Mode</th>
-                  <th className="table__num">Eval</th>
-                </tr>
-              </thead>
-              <tbody>
-                {decisions.map((d) => (
-                  <tr key={d.decision_id}>
-                    <td>
-                      <span
-                        className="badge"
-                        style={{
-                          color: DECISION_COLOR[d.decision] ?? "var(--text-muted)",
-                        }}
-                      >
-                        <span className="badge__dot" />
-                        {d.decision}
-                      </span>
-                    </td>
-                    <td style={{ color: "var(--text-primary)" }}>{d.policy_id || "—"}</td>
-                    <td className="mono" style={{ fontSize: 12 }}>
-                      {d.action_kind}
-                    </td>
-                    <td>
-                      {d.reasons.length === 0 ? (
-                        <span className="muted">—</span>
-                      ) : (
-                        d.reasons.join("; ")
-                      )}
-                    </td>
-                    <td>
-                      <Link className="table__mono" to={`/runs/${d.run_id}`}>
-                        {d.run_id}
-                      </Link>
-                    </td>
-                    <td>{d.mode}</td>
-                    <td className="table__num">{d.eval_ms.toFixed(0)}ms</td>
+      {isError ? (
+        <LoadError what="policy decisions" error={error} />
+      ) : !data ? (
+        <Loading what="policy decisions" />
+      ) : (
+        <div className="card">
+          {decisions.length === 0 ? (
+            <div className="empty-state">
+              {filtered ? (
+                "No decisions match these filters."
+              ) : (
+                <>
+                  No policy decisions recorded. Set{" "}
+                  <code className="mono">TRAZO_POLICY_MODE=enforce</code> to check each governed
+                  action before it runs.
+                </>
+              )}
+            </div>
+          ) : (
+            <div className="table-scroll">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Decision</th>
+                    <th>Policy</th>
+                    <th>Action</th>
+                    <th>Reason</th>
+                    <th>Run</th>
+                    <th>Mode</th>
+                    <th className="table__num">Took</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                </thead>
+                <tbody>
+                  {decisions.map((d) => (
+                    <tr key={d.decision_id}>
+                      <td>
+                        <Badge tone={decisionTone(d.decision)}>{d.decision}</Badge>
+                      </td>
+                      <td className="table__main">{d.policy_id || NOT_RECORDED}</td>
+                      <td className="table__mono">{d.action_kind}</td>
+                      <td className="table__text">
+                        {d.reasons.join("; ") || <span className="muted">{NOT_RECORDED}</span>}
+                      </td>
+                      <td>
+                        <RunLink runId={d.run_id} />
+                      </td>
+                      <td>{d.mode}</td>
+                      <td className="table__num">{formatDuration(d.eval_ms)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

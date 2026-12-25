@@ -14,7 +14,7 @@ npm run dev      # http://localhost:5173
 npm run lint && npm run build
 ```
 
-The dev server proxies `/v1` to the control plane on `:8420`.
+The dev server proxies `/v1` and `/healthz` to the control plane on `:8420`.
 
 ## Where the API is
 

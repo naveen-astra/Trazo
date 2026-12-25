@@ -9,6 +9,7 @@ export default defineConfig({
     // proxy the control plane so the app can use relative /v1 URLs.
     proxy: {
       "/v1": "http://localhost:8420",
+      "/healthz": "http://localhost:8420",
     },
   },
 });

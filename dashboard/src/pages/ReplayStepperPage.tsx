@@ -1,24 +1,30 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
-import { isBlobRef } from "../api/runApi";
+import { isBlobRef, type EventOut } from "../api/runApi";
 import CopyButton from "../components/CopyButton";
 import DivergenceReport from "../components/DivergenceReport";
 import ForksPanel from "../components/ForksPanel";
 import {
+  IconArrowLeft,
   IconPause,
   IconPlay,
-  IconRestart,
   IconSkipBack,
   IconStepBack,
   IconStepForward,
 } from "../components/Icons";
-import { BlobField } from "../components/PayloadDrawer";
+import { KindDot } from "../components/Kind";
+import { Loading, LoadError, PageHead } from "../components/Page";
+import PayloadDrawer, { BlobField } from "../components/PayloadDrawer";
+import Time from "../components/Time";
+import { useProjectName } from "../hooks/useCatalog";
 import { useReplayBundle } from "../hooks/useReplayBundle";
 import { useReplayReport } from "../hooks/useReplayReport";
-import { eventKindChipColor } from "../lib/eventKind";
-import { buildStepNodes, type StepNode } from "../lib/runGraph";
+import { useRun } from "../hooks/useRun";
+import { callName } from "../lib/callLabel";
 import { formatPosition } from "../lib/eventOrder";
+import { plural } from "../lib/format";
+import { buildStepNodes, type StepNode } from "../lib/runGraph";
 
 const AUTOPLAY_INTERVAL_MS = 1100;
 
@@ -59,14 +65,14 @@ function StateSide({ label, state }: { label: string; state: unknown }) {
   if (isBlobRef(state)) {
     return (
       <div>
-        <div className="inspector__section-label">{label}</div>
+        <div className="section-label">{label}</div>
         <BlobField field={label} sha256={state.$blob} />
       </div>
     );
   }
   return (
     <div>
-      <div className="inspector__section-label">{label}</div>
+      <div className="section-label">{label}</div>
       <pre className="code-block">{JSON.stringify(state, null, 2)}</pre>
     </div>
   );
@@ -78,9 +84,9 @@ function StepStateDiff({ node }: { node: StepNode }) {
 
   if (isBlobRef(before) || isBlobRef(after)) {
     return (
-      <div className="grid-2">
-        <StateSide label="before" state={before} />
-        <StateSide label="after" state={after} />
+      <div className="card__body stack">
+        <StateSide label="Before" state={before} />
+        <StateSide label="After" state={after} />
       </div>
     );
   }
@@ -95,15 +101,18 @@ function StepStateDiff({ node }: { node: StepNode }) {
       <table className="diff-table">
         <thead>
           <tr>
-            <th>key</th>
-            <th>before</th>
-            <th>after</th>
+            <th>Key</th>
+            <th>Before</th>
+            <th>After</th>
           </tr>
         </thead>
         <tbody>
           {entries.map((entry) => (
             <tr key={entry.key} className={`diff-row--${entry.status}`}>
-              <td>{entry.key}</td>
+              <td>
+                <span className="mono">{entry.key}</span>
+                <span className="diff-table__status">{entry.status}</span>
+              </td>
               <td>
                 <pre>{JSON.stringify(entry.before, null, 2)}</pre>
               </td>
@@ -127,57 +136,55 @@ function StepStateDiff({ node }: { node: StepNode }) {
 // behind this API; this page is a read-only viewer over what a bundle
 // already holds (REPLAY_ENGINE.md §4).
 export default function ReplayStepperPage() {
-  const { runId } = useParams<{ runId: string }>();
-  const { data: bundle, isLoading, isError, error } = useReplayBundle(runId ?? "");
-  const { data: report, isLoading: reportLoading } = useReplayReport(runId ?? "");
+  const { runId = "" } = useParams<{ runId: string }>();
+  const { data: bundle, isLoading, isError, error } = useReplayBundle(runId);
+  const { data: report, isLoading: reportLoading } = useReplayReport(runId);
+  const { data: run } = useRun(runId);
+  const projectName = useProjectName();
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [drawerEvent, setDrawerEvent] = useState<EventOut | null>(null);
 
   const steps = useMemo(() => (bundle ? buildStepNodes(bundle.events) : []), [bundle]);
   const lastIndex = Math.max(0, steps.length - 1);
   const current = steps[Math.min(index, lastIndex)];
+  const verifyCommand = `trazo verify ${runId}`;
 
   useEffect(() => {
-    if (!playing || steps.length === 0) return;
-    const timer = setInterval(() => {
-      setIndex((i) => {
-        if (i >= steps.length - 1) {
-          setPlaying(false);
-          return i;
-        }
-        return i + 1;
-      });
-    }, AUTOPLAY_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [playing, steps.length]);
+    if (!playing) return;
+    if (index >= lastIndex) {
+      setPlaying(false);
+      return;
+    }
+    const timer = setTimeout(() => setIndex(index + 1), AUTOPLAY_INTERVAL_MS);
+    return () => clearTimeout(timer);
+  }, [playing, index, lastIndex]);
 
-  if (!runId) {
-    return (
-      <div className="page">
-        <p className="muted">No run id.</p>
-      </div>
-    );
+  /** Every move the reader makes stops playback. */
+  function goTo(next: number) {
+    setPlaying(false);
+    setIndex(Math.min(lastIndex, Math.max(0, next)));
   }
 
   return (
     <div className="page">
-      <div className="row" style={{ gap: 8 }}>
-        <Link to={`/runs/${runId}`} className="chip">
-          &larr; Back to run
+      <div>
+        <Link to={`/runs/${runId}`} className="page__back">
+          <IconArrowLeft size={14} /> {run ? projectName(run.project_id) : "Run"}
         </Link>
+        <PageHead
+          title="Replay Studio"
+          sub={
+            <span className="run-id mono">
+              {runId}
+              <CopyButton value={runId} label="Copy run id" />
+            </span>
+          }
+        />
       </div>
 
-      <div className="page__head">
-        <h1 className="page__title">Replay Studio</h1>
-        <span className="page__sub mono">{runId}</span>
-      </div>
-
-      {isLoading && <p className="muted">Loading replay bundle&hellip;</p>}
-      {isError && (
-        <p style={{ color: "var(--status-critical)" }}>
-          Failed to load replay bundle: {error instanceof Error ? error.message : String(error)}
-        </p>
-      )}
+      {isLoading && <Loading what="replay" />}
+      {isError && <LoadError what="this replay" error={error} />}
 
       {bundle && steps.length === 0 && (
         <div className="card">
@@ -185,29 +192,23 @@ export default function ReplayStepperPage() {
         </div>
       )}
 
-      {steps.length > 0 && current && (
+      {current && (
         <>
-          <div className="card">
-            <div className="replay-controls">
+          <section className="card" aria-label="Playback">
+            <div className="transport">
               <button
                 type="button"
-                className="replay-btn"
-                onClick={() => {
-                  setPlaying(false);
-                  setIndex(0);
-                }}
+                className="button button--icon"
+                onClick={() => goTo(0)}
                 disabled={index === 0}
-                aria-label="Jump to first step"
+                aria-label="First step"
               >
                 <IconSkipBack />
               </button>
               <button
                 type="button"
-                className="replay-btn"
-                onClick={() => {
-                  setPlaying(false);
-                  setIndex((i) => Math.max(0, i - 1));
-                }}
+                className="button button--icon"
+                onClick={() => goTo(index - 1)}
                 disabled={index === 0}
                 aria-label="Previous step"
               >
@@ -215,44 +216,32 @@ export default function ReplayStepperPage() {
               </button>
               <button
                 type="button"
-                className="replay-btn replay-btn--primary"
-                onClick={() => setPlaying((p) => !p)}
-                disabled={index >= lastIndex && !playing}
-                aria-label={playing ? "Pause" : "Play"}
+                className="button button--primary"
+                onClick={() => {
+                  // At the end, play means play again.
+                  if (!playing && index >= lastIndex) setIndex(0);
+                  setPlaying(!playing);
+                }}
+                disabled={lastIndex === 0}
               >
-                {playing ? <IconPause /> : <IconPlay />}
+                {playing ? <IconPause size={14} /> : <IconPlay size={14} />}
                 {playing ? "Pause" : "Play"}
               </button>
               <button
                 type="button"
-                className="replay-btn"
-                onClick={() => {
-                  setPlaying(false);
-                  setIndex((i) => Math.min(lastIndex, i + 1));
-                }}
+                className="button button--icon"
+                onClick={() => goTo(index + 1)}
                 disabled={index >= lastIndex}
                 aria-label="Next step"
               >
                 <IconStepForward />
               </button>
-              <button
-                type="button"
-                className="replay-btn"
-                onClick={() => {
-                  setPlaying(false);
-                  setIndex(0);
-                }}
-                aria-label="Restart"
-              >
-                <IconRestart /> Restart
-              </button>
-              <span className="muted" style={{ marginLeft: "auto", fontSize: 12.5 }}>
-                Step {index + 1} / {steps.length}
-                {playing ? " · playing" : ""}
+              <span className="transport__where" aria-live="polite">
+                Step {index + 1} of {steps.length}
               </span>
             </div>
 
-            {/* Scrubber: click anywhere to jump to that step. */}
+            {/* One segment a step: click anywhere to jump there. */}
             <div
               className="scrubber"
               role="slider"
@@ -260,146 +249,130 @@ export default function ReplayStepperPage() {
               aria-valuemin={1}
               aria-valuemax={steps.length}
               aria-valuenow={index + 1}
+              aria-valuetext={`Step ${index + 1}, ${current.name}`}
               tabIndex={0}
               onKeyDown={(event) => {
-                if (event.key === "ArrowRight") setIndex((i) => Math.min(lastIndex, i + 1));
-                if (event.key === "ArrowLeft") setIndex((i) => Math.max(0, i - 1));
+                const target = {
+                  ArrowRight: index + 1,
+                  ArrowLeft: index - 1,
+                  Home: 0,
+                  End: lastIndex,
+                }[event.key];
+                if (target === undefined) return;
+                event.preventDefault();
+                goTo(target);
               }}
               onClick={(event) => {
                 const box = event.currentTarget.getBoundingClientRect();
-                const ratio = (event.clientX - box.left) / box.width;
-                setPlaying(false);
-                setIndex(Math.min(lastIndex, Math.max(0, Math.round(ratio * lastIndex))));
+                goTo(Math.floor(((event.clientX - box.left) / box.width) * steps.length));
               }}
             >
-              <div
-                className="scrubber__fill"
-                style={{ width: `${lastIndex === 0 ? 100 : (index / lastIndex) * 100}%` }}
-              />
-              <div
-                className="scrubber__thumb"
-                style={{ left: `${lastIndex === 0 ? 100 : (index / lastIndex) * 100}%` }}
-              />
+              {steps.map((step, i) => (
+                <span
+                  key={step.key}
+                  title={step.name}
+                  className={
+                    i === index
+                      ? "scrubber__seg scrubber__seg--on"
+                      : i < index
+                        ? "scrubber__seg scrubber__seg--done"
+                        : "scrubber__seg"
+                  }
+                />
+              ))}
             </div>
-            <div className="scrubber__ticks">
-              <span>{steps[0]?.name ?? ""}</span>
-              <span>{steps[lastIndex]?.name ?? ""}</span>
+            <div className="scrubber__ends">
+              <span>{steps[0]?.name}</span>
+              <span>{steps[lastIndex]?.name}</span>
             </div>
-          </div>
+          </section>
 
           <div className="detail-split">
-            <div className="stack">
-              <div className="card">
-                <div className="card__head">
-                  <h2 className="card__title">
-                    Step #{current.index} · {current.name}
-                  </h2>
-                  <span className="muted" style={{ fontSize: 12 }}>
-                    {current.boundaries.length} boundary call
-                    {current.boundaries.length === 1 ? "" : "s"}
-                  </span>
-                </div>
-
-                {current.boundaries.length > 0 && (
-                  <div className="stack" style={{ gap: 3, marginBottom: 12 }}>
-                    {current.boundaries.map((event) => {
-                      const color = eventKindChipColor(event.kind);
-                      return (
-                        <div className="timeline__event" key={event.event_id}>
-                          <span
-                            className="chip__dot"
-                            style={
-                              color
-                                ? { background: color }
-                                : { border: "1px solid var(--text-muted)" }
-                            }
-                          />
-                          <span className="timeline__kind">{event.kind}</span>
-                          {event.fingerprint && (
-                            <span className="muted mono" style={{ fontSize: 11 }}>
-                              {event.fingerprint.slice(0, 22)}…
-                            </span>
-                          )}
-                          <span className="timeline__seq">#{formatPosition(event)}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                <div className="inspector__section-label">State diff</div>
-                <StepStateDiff node={current} />
+            <section className="card" style={{ overflow: "hidden" }}>
+              <div className="card__head">
+                <h2 className="card__title">{current.name}</h2>
+                <span className="card__note">{plural(current.boundaries.length, "call")}</span>
               </div>
-            </div>
+              {current.boundaries.length > 0 && (
+                <div className="timeline--plain" style={{ paddingBottom: 14 }}>
+                  {current.boundaries.map((event) => (
+                    <button
+                      key={event.event_id}
+                      type="button"
+                      className="timeline__event"
+                      onClick={() => setDrawerEvent(event)}
+                    >
+                      <KindDot kind={event.kind} />
+                      <span className="timeline__kind">{event.kind}</span>
+                      <span className="timeline__name">{callName(event)}</span>
+                      <span className="timeline__seq">#{formatPosition(event)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <StepStateDiff node={current} />
+            </section>
 
             <aside className="inspector">
               <div className="inspector__head">
-                <span className="inspector__title">Steps</span>
-                <span className="muted" style={{ fontSize: 12 }}>
-                  {steps.length}
-                </span>
+                <h2 className="inspector__title">Steps</h2>
               </div>
-              <div className="step-rail">
+              <ol className="step-rail">
                 {steps.map((step, i) => (
-                  <button
-                    key={step.key}
-                    type="button"
-                    className={
-                      i === index ? "step-rail__item step-rail__item--active" : "step-rail__item"
-                    }
-                    onClick={() => {
-                      setPlaying(false);
-                      setIndex(i);
-                    }}
-                  >
-                    <span className="step-rail__idx">#{i}</span>
-                    {step.name}
-                  </button>
+                  <li key={step.key}>
+                    <button
+                      type="button"
+                      className={i === index ? "rail-item rail-item--active" : "rail-item"}
+                      aria-current={i === index ? "step" : undefined}
+                      onClick={() => goTo(i)}
+                    >
+                      <span className="rail-item__idx">{i + 1}</span>
+                      {step.name}
+                    </button>
+                  </li>
                 ))}
-              </div>
+              </ol>
             </aside>
           </div>
         </>
       )}
 
-      <div className="card">
+      <section className="card">
         <div className="card__head">
           <h2 className="card__title">Divergence report</h2>
           {report && (
-            <span className="muted" style={{ fontSize: 12 }}>
-              verified {new Date(report.verified_at).toLocaleString()}
+            <span className="card__note">
+              Verified <Time iso={report.verified_at} />
             </span>
           )}
         </div>
         {reportLoading ? (
-          <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>
-            Loading&hellip;
-          </p>
+          <p className="empty-state empty-state--start">Loading&hellip;</p>
         ) : report ? (
           <DivergenceReport report={report} />
         ) : (
-          <div>
-            <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>
-              This run hasn&apos;t been verified yet. Fidelity is computed by actually re-driving
-              the run&apos;s registered entrypoint — that only happens inside the SDK&apos;s own
-              process, never in the browser — so run this locally and the result will show up here:
+          <div className="card__body">
+            <p className="page__note">
+              This run has not been verified yet. Verifying runs your agent&apos;s own code against
+              the recording, so it happens on your machine, not in the browser. The result appears
+              here.
             </p>
-            <div className="row" style={{ gap: 8 }}>
-              <code className="code-block" style={{ flex: 1, margin: 0 }}>
-                trazo verify {runId}
-              </code>
-              <CopyButton value={`trazo verify ${runId}`} label="Copy command" />
+            <div className="command">
+              <code className="code-block">{verifyCommand}</code>
+              <CopyButton value={verifyCommand} label="Copy verify command" />
             </div>
           </div>
         )}
-      </div>
+      </section>
 
-      <div className="card">
+      <section className="card" style={{ overflow: "hidden" }}>
         <div className="card__head">
           <h2 className="card__title">Forks</h2>
         </div>
         <ForksPanel runId={runId} />
-      </div>
+      </section>
+
+      {drawerEvent && <PayloadDrawer event={drawerEvent} onClose={() => setDrawerEvent(null)} />}
     </div>
   );
 }

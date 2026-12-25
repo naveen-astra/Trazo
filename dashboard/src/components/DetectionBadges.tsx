@@ -1,62 +1,60 @@
-import type { DetectionOut } from "../api/runApi";
-
-// Severity is the dataviz skill's fixed status palette (never a
-// categorical color, and never color alone -- the detector name is
-// always the visible label next to it).
-const SEVERITY_COLOR: Record<string, string> = {
-  info: "var(--text-muted)",
-  warn: "var(--status-warning)",
-  critical: "var(--status-critical)",
-};
-
-function evidenceEventIds(detection: DetectionOut): string[] {
-  return detection.evidence
-    .map((entry) => entry.event_id)
-    .filter((id): id is string => typeof id === "string");
-}
+import type { DetectionOut, EventOut } from "../api/runApi";
+import { detectionTitle } from "../lib/detectionTitle";
+import { formatPosition } from "../lib/eventOrder";
+import { severityTone } from "../lib/runStatus";
+import Badge from "./Badge";
+import { callName } from "../lib/callLabel";
 
 interface DetectionBadgesProps {
   detections: DetectionOut[];
+  events: EventOut[];
+  onSelectEvent: (event: EventOut) => void;
 }
 
-// TRZ-P5-06 DoD: "badge appears live during injected-loop smoke". One
-// badge per raised detection; expanding it lists the evidence events,
-// each linking straight to that event's spot in the timeline below
-// (RunTimeline gives every event an `evt-{event_id}` DOM id for exactly
-// this deep link).
-export default function DetectionBadges({ detections }: DetectionBadgesProps) {
-  if (detections.length === 0) {
-    return null;
-  }
+// TRZ-P5-06 DoD: "badge appears live during injected-loop smoke". One row
+// per raised detection, with the events that are its evidence: each opens
+// that event's payload.
+export default function DetectionBadges({
+  detections,
+  events,
+  onSelectEvent,
+}: DetectionBadgesProps) {
+  if (detections.length === 0) return null;
+  const byId = new Map(events.map((event) => [event.event_id, event]));
 
   return (
-    <div className="row" style={{ gap: 8 }}>
-      {detections.map((detection) => {
-        const color = SEVERITY_COLOR[detection.severity] ?? "var(--text-muted)";
-        const evidence = evidenceEventIds(detection);
-        return (
-          <details key={detection.detection_id}>
-            <summary className="badge" style={{ color, cursor: "pointer", listStyle: "none" }}>
-              <span className="badge__dot" />
-              {detection.detector}
-              <span className="muted" style={{ fontWeight: 400 }}>
-                {detection.severity}
+    <section className="card" aria-label="Incidents in this run">
+      <ul className="incidents incidents--run">
+        {detections.map((detection) => {
+          const evidence = detection.evidence.flatMap((entry) => {
+            const event = byId.get(String(entry.event_id));
+            return event ? [event] : [];
+          });
+          return (
+            <li key={detection.detection_id}>
+              <span className="row">
+                <span className="incidents__title">{detectionTitle(detection.detector)}</span>
+                <Badge tone={severityTone(detection.severity)}>{detection.severity}</Badge>
               </span>
-            </summary>
-            {evidence.length > 0 && (
-              <ul className="muted" style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 11.5 }}>
-                {evidence.map((eventId) => (
-                  <li key={eventId}>
-                    <a href={`#evt-${eventId}`} className="mono">
-                      {eventId}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </details>
-        );
-      })}
-    </div>
+              {evidence.length > 0 && (
+                <span className="row">
+                  <span className="incidents__meta">Evidence</span>
+                  {evidence.map((event) => (
+                    <button
+                      key={event.event_id}
+                      type="button"
+                      className="button button--small"
+                      onClick={() => onSelectEvent(event)}
+                    >
+                      {callName(event) ?? event.kind} #{formatPosition(event)}
+                    </button>
+                  ))}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

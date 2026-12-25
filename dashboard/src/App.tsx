@@ -1,25 +1,28 @@
-import { useEffect, useRef, useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 
+import BrandMark from "./components/Brand";
+import { Select } from "./components/Controls";
 import {
+  IconAgents,
   IconAlert,
-  IconBell,
-  IconBrain,
-  IconChevronDown,
-  IconCoin,
-  IconGraph,
-  IconGrid,
-  IconList,
+  IconLogs,
+  IconMenu,
+  IconModel,
+  IconMoon,
+  IconOverview,
   IconPlay,
+  IconRuns,
   IconSearch,
+  IconSettings,
   IconShield,
-  IconSliders,
-  IconUsers,
+  IconSignOut,
+  IconSun,
+  IconTraces,
   IconWrench,
 } from "./components/Icons";
-import { useProjects } from "./hooks/useCatalog";
+import { useDetectionsFeed, useProjects } from "./hooks/useCatalog";
 import { useLiveRefresh, type LiveEvent } from "./hooks/useLiveRefresh";
-import { useStats } from "./hooks/useStats";
 import { useAuth } from "./lib/auth";
 import { detectionTitle } from "./lib/detectionTitle";
 import { useFilters } from "./lib/filters";
@@ -33,19 +36,19 @@ const NAV = [
   {
     group: "Observe",
     items: [
-      { to: "/", label: "Overview", icon: <IconGrid />, end: true },
-      { to: "/runs", label: "Runs", icon: <IconList />, end: false },
-      { to: "/traces", label: "Traces", icon: <IconGraph />, end: false },
-      { to: "/agents", label: "Agents", icon: <IconUsers />, end: false },
+      { to: "/", label: "Overview", icon: <IconOverview />, end: true },
+      { to: "/runs", label: "Runs", icon: <IconRuns />, end: false },
+      { to: "/traces", label: "Traces", icon: <IconTraces />, end: false },
+      { to: "/agents", label: "Agents", icon: <IconAgents />, end: false },
       { to: "/tools", label: "Tools", icon: <IconWrench />, end: false },
-      { to: "/models", label: "Models", icon: <IconCoin />, end: false },
+      { to: "/models", label: "Models", icon: <IconModel />, end: false },
     ],
   },
   {
     group: "Debug",
     items: [
       { to: "/replay", label: "Replay Studio", icon: <IconPlay />, end: false },
-      { to: "/logs", label: "Logs", icon: <IconBrain />, end: false },
+      { to: "/logs", label: "Logs", icon: <IconLogs />, end: false },
     ],
   },
   {
@@ -55,11 +58,34 @@ const NAV = [
       { to: "/policy", label: "Policy", icon: <IconShield />, end: false },
     ],
   },
-  {
-    group: "Config",
-    items: [{ to: "/settings", label: "Settings", icon: <IconSliders />, end: false }],
-  },
 ];
+
+/** The feed returns at most this many, so a full page is shown as "100+". */
+const INCIDENTS_COUNTED = 100;
+
+function NavItem({
+  to,
+  end = false,
+  children,
+}: {
+  to: string;
+  end?: boolean;
+  children: ReactNode;
+}) {
+  const { pathname } = useLocation();
+  // A run's replay lives under /runs, but belongs to Replay Studio.
+  const here = /^\/runs\/[^/]+\/replay/.test(pathname) ? "/replay" : pathname;
+  const active = here === to || (!end && here.startsWith(`${to}/`));
+  return (
+    <Link
+      to={to}
+      className={active ? "nav-item nav-item--active" : "nav-item"}
+      aria-current={active ? "page" : undefined}
+    >
+      {children}
+    </Link>
+  );
+}
 
 /** Fires a desktop notification for the two event kinds worth
  * interrupting someone for, gated by Settings → Notifications. Lives
@@ -107,7 +133,7 @@ export default function App() {
   const { project, setProject } = useFilters();
   const preferences = usePreferences();
   const { authRequired, signOut } = useAuth();
-  const { data: stats } = useStats({ project });
+  const { data: incidentFeed } = useDetectionsFeed({ project, limit: INCIDENTS_COUNTED });
   const { data: projectsPage } = useProjects();
   // One SSE subscription for the whole app: every list/aggregate view
   // re-reads the moment events land (see useLiveRefresh), and it also
@@ -116,9 +142,12 @@ export default function App() {
     enabled: preferences.liveUpdatesEnabled,
   });
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [query, setQuery] = useState("");
+  const [navOpen, setNavOpen] = useState(false);
+  const search = useRef<HTMLInputElement>(null);
 
-  const openIncidents = stats?.recent_detections.length ?? 0;
+  const incidents = incidentFeed?.detections.length ?? 0;
   const projects = projectsPage?.projects ?? [];
 
   const notifiedEventId = useRef<string | null>(null);
@@ -128,65 +157,106 @@ export default function App() {
     maybeNotify(lastEvent, preferences);
   }, [lastEvent, preferences]);
 
+  useEffect(() => setNavOpen(false), [pathname]);
+
+  // "/" jumps to the search box, unless something is being typed already.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setNavOpen(false);
+      const target = event.target as HTMLElement;
+      if (event.key !== "/" || target.closest("input, textarea, select")) return;
+      event.preventDefault();
+      search.current?.focus();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const nextTheme = preferences.resolvedTheme === "dark" ? "light" : "dark";
+  const liveState = !preferences.liveUpdatesEnabled
+    ? "Live updates off"
+    : connected === null
+      ? "Connecting"
+      : !connected
+        ? "Offline"
+        : streaming
+          ? "Receiving"
+          : "Live";
+
   return (
-    <div className="app">
-      <nav className="sidebar">
-        <div className="sidebar__brand">
-          <div className="sidebar__mark" />
-          <span className="sidebar__name">Trazo</span>
+    <div className={navOpen ? "app app--nav-open" : "app"}>
+      <button
+        type="button"
+        className="sidebar__scrim"
+        aria-label="Close menu"
+        onClick={() => setNavOpen(false)}
+      />
+      <nav className="sidebar" aria-label="Main">
+        <Link to="/" className="brand">
+          <BrandMark /> Trazo
+        </Link>
+
+        {/* Not a workspace switcher: Trazo has no tenancy (ADR-009). It
+            filters the calls that take a project; the catalogue pages
+            (Traces, Agents, Tools, Models) always cover every project. */}
+        <div className="sidebar__project">
+          <Select
+            label="Project"
+            title="Filters Overview, Runs, Replay Studio, Incidents and Policy"
+            value={project ?? ""}
+            onChange={(value) => setProject(value || undefined)}
+          >
+            <option value="">All projects</option>
+            {projects.map((entry) => (
+              <option key={entry.project_id} value={entry.project_id}>
+                {entry.name} ({entry.runs})
+              </option>
+            ))}
+          </Select>
         </div>
 
         {NAV.map((section) => (
           <div key={section.group}>
             <div className="sidebar__group">{section.group}</div>
             {section.items.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) => (isActive ? "nav-item nav-item--active" : "nav-item")}
-              >
-                <span className="nav-item__icon">{item.icon}</span>
+              <NavItem key={item.to} to={item.to} end={item.end}>
+                {item.icon}
                 {item.label}
-                {item.to === "/incidents" && openIncidents > 0 && (
-                  <span className="nav-item__count">{openIncidents}</span>
+                {item.to === "/incidents" && incidents > 0 && (
+                  <span className="nav-item__count">
+                    {incidents === INCIDENTS_COUNTED ? `${incidents}+` : incidents}
+                  </span>
                 )}
-              </NavLink>
+              </NavItem>
             ))}
           </div>
         ))}
 
         <div className="sidebar__footer">
-          <span
-            className="chip"
-            title={
-              connected
-                ? "Subscribed to the live event stream"
-                : "Live stream disconnected — views refresh on navigation"
-            }
-          >
-            <span
-              className="chip__dot"
-              style={{
-                borderRadius: "50%",
-                background: connected ? "var(--status-good)" : "var(--text-muted)",
-                animation: streaming ? "live-pulse 1s ease-in-out infinite" : "none",
-              }}
-            />
-            {connected ? (streaming ? "receiving" : "live") : "offline"}
-          </span>
+          <NavItem to="/settings">
+            <IconSettings />
+            Settings
+          </NavItem>
           {authRequired && (
-            <div>
-              <button type="button" className="sidebar__signout" onClick={() => void signOut()}>
-                Sign out
-              </button>
-            </div>
+            <button type="button" className="nav-item" onClick={() => void signOut()}>
+              <IconSignOut />
+              Sign out
+            </button>
           )}
         </div>
       </nav>
 
       <div className="main">
         <header className="topbar">
+          <button
+            type="button"
+            className="button button--icon button--quiet topbar__menu"
+            aria-label="Open menu"
+            aria-expanded={navOpen}
+            onClick={() => setNavOpen(true)}
+          >
+            <IconMenu size={18} />
+          </button>
           <form
             className="topbar__search"
             onSubmit={(event) => {
@@ -195,46 +265,37 @@ export default function App() {
               if (trimmed) navigate(`/runs/${encodeURIComponent(trimmed)}`);
             }}
           >
-            <IconSearch />
+            <IconSearch size={15} />
             <input
+              ref={search}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Go to run by id…"
-              aria-label="Go to run by id"
+              placeholder="Open a run by its id"
+              aria-label="Open a run by its id"
             />
+            <kbd>/</kbd>
           </form>
 
-          {/* A real project filter, not a workspace switcher: Trazo has no
-              tenancy (ADR-009), but project_id is on every row, so this
-              scopes the API calls for real. */}
-          <label className="select-wrap" title="Filter every view by project">
-            <select
-              className="select"
-              value={project ?? ""}
-              onChange={(event) => setProject(event.target.value || undefined)}
-            >
-              <option value="">All projects</option>
-              {projects.map((entry) => (
-                <option key={entry.project_id} value={entry.project_id}>
-                  {/* The name the SDK was configured with, not the hash of
-                      it — "research-assistant", not proj_85c0c89d12f6… */}
-                  {entry.name} ({entry.runs})
-                </option>
-              ))}
-            </select>
-            <IconChevronDown />
-          </label>
-
-          <NavLink
-            to="/incidents"
-            className="icon-button"
-            style={{ position: "relative" }}
-            aria-label={`${openIncidents} open incidents`}
-            title={`${openIncidents} recent detections`}
+          <span
+            className={`live-state${connected ? " live-state--connected" : ""}${streaming ? " live-state--on" : ""}`}
+            title={
+              connected
+                ? "Connected: pages update as events arrive"
+                : "Not connected: pages update when you open them"
+            }
           >
-            <IconBell />
-            {openIncidents > 0 && <span className="icon-button__badge">{openIncidents}</span>}
-          </NavLink>
+            <span className="badge__dot" />
+            <span className="live-state__text">{liveState}</span>
+          </span>
+          <button
+            type="button"
+            className="button button--icon button--quiet"
+            aria-label={`Switch to the ${nextTheme} theme`}
+            title={`Switch to the ${nextTheme} theme`}
+            onClick={() => preferences.setTheme(nextTheme)}
+          >
+            {nextTheme === "light" ? <IconSun size={17} /> : <IconMoon size={17} />}
+          </button>
         </header>
         <Outlet />
       </div>

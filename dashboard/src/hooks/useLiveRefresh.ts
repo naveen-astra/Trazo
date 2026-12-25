@@ -21,7 +21,8 @@ export interface LiveEvent {
 }
 
 export interface LiveRefreshState {
-  connected: boolean;
+  /** Null until the first attempt succeeds or fails. */
+  connected: boolean | null;
   /** Briefly true right after events land — drives the "live" pulse. */
   streaming: boolean;
   lastEventAt: number | null;
@@ -53,14 +54,14 @@ export function useLiveRefresh(
 ): LiveRefreshState {
   const { enabled = true } = options;
   const queryClient = useQueryClient();
-  const [connected, setConnected] = useState(false);
+  const [connected, setConnected] = useState<boolean | null>(null);
   const [lastEventAt, setLastEventAt] = useState<number | null>(null);
   const [lastEvent, setLastEvent] = useState<LiveEvent | null>(null);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (!enabled) {
-      setConnected(false);
+      setConnected(null);
       return;
     }
 

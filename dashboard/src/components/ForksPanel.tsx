@@ -2,14 +2,14 @@ import { useState } from "react";
 
 import type { ForkCall, ForkOut, ForkSummary } from "../api/runApi";
 import { useFork, useForks } from "../hooks/useForks";
-import { eventKindChipColor } from "../lib/eventKind";
+import { formatCost, plural } from "../lib/format";
+import { forkTone } from "../lib/runStatus";
+import Badge from "./Badge";
 import CopyButton from "./CopyButton";
-
-const STATUS_COLOR: Record<string, string> = {
-  finished: "var(--status-good)",
-  stopped: "var(--status-warning)",
-  error: "var(--status-critical)",
-};
+import { IconChevronRight } from "./Icons";
+import { KindDot, KindIcon } from "./Kind";
+import { LoadError } from "./Page";
+import Time from "./Time";
 
 const SOURCE_LABEL: Record<ForkCall["source"], string> = {
   recorded: "as recorded",
@@ -42,31 +42,10 @@ function answered(call: ForkCall): unknown {
   return call.result?.response ?? call.result?.result ?? call.result?.results;
 }
 
-function KindDot({ kind }: { kind: string }) {
-  const color = eventKindChipColor(kind);
-  return (
-    <span
-      className="chip__dot"
-      style={color ? { background: color } : { border: "1px solid var(--text-muted)" }}
-    />
-  );
-}
-
-function StatusLabel({ status }: { status: string }) {
-  return (
-    <span className="badge" style={{ color: STATUS_COLOR[status] ?? "var(--text-muted)" }}>
-      <span className="badge__dot" />
-      {status}
-    </span>
-  );
-}
-
 /** What a call returned, or how it failed. */
 function Outcome({ value, error }: { value: unknown; error?: string | null }) {
   return (
-    <pre className="code-block" style={error ? { color: "var(--status-critical)" } : undefined}>
-      {error ?? asText(value)}
-    </pre>
+    <pre className={error ? "code-block critical" : "code-block"}>{error ?? asText(value)}</pre>
   );
 }
 
@@ -75,9 +54,9 @@ function CallDetail({ call }: { call: ForkCall }) {
   return (
     <li className="fork-call">
       <div className="fork-call__head">
-        <KindDot kind={call.kind} />
-        <span className="timeline__kind">{call.kind}</span>
-        <span className="mono">{call.name}</span>
+        <KindIcon kind={call.kind} />
+        <strong>{call.name}</strong>
+        <span className="muted mono">{call.kind}</span>
         <span className="fork-call__source" style={{ color: SOURCE_COLOR[call.source] }}>
           {SOURCE_LABEL[call.source]}
         </span>
@@ -87,10 +66,10 @@ function CallDetail({ call }: { call: ForkCall }) {
         <Outcome value={null} error={call.error} />
       ) : (
         result != null && (
-          <>
-            <div className="inspector__section-label">returned</div>
+          <div>
+            <div className="section-label">Returned</div>
             <pre className="code-block">{asText(result)}</pre>
-          </>
+          </div>
         )
       )}
     </li>
@@ -116,9 +95,8 @@ function CallsAfterChange({ calls }: { calls: ForkCall[] }) {
         if (!first) return null;
         if (first.source !== "recorded") return <CallDetail key={index} call={first} />;
         return (
-          <li key={index} className="fork-calls__same muted">
-            {group.length} call{group.length === 1 ? "" : "s"} as recorded:{" "}
-            {group.map((call) => call.name).join(", ")}
+          <li key={index} className="fork-calls__same">
+            {plural(group.length, "call")} as recorded: {group.map((call) => call.name).join(", ")}
           </li>
         );
       })}
@@ -130,56 +108,48 @@ function ForkOutcome({ fork }: { fork: ForkOut }) {
   if (fork.status === "finished") {
     return (
       <div>
-        <div className="inspector__section-label">Output</div>
+        <div className="section-label">Output</div>
         <pre className="code-block">{asText(fork.output)}</pre>
       </div>
     );
   }
   return (
-    <p style={{ color: STATUS_COLOR[fork.status], fontSize: 12.5, margin: 0 }}>
-      {fork.stopped ?? fork.error}
-    </p>
+    <p style={{ color: `var(--status-${forkTone(fork.status)})` }}>{fork.stopped ?? fork.error}</p>
   );
 }
 
 function ForkDetail({ forkId }: { forkId: string }) {
   const { data: fork, isLoading, error } = useFork(forkId);
-  if (isLoading) return <p className="muted">Loading&hellip;</p>;
-  if (!fork) {
-    return (
-      <p style={{ color: "var(--status-critical)" }}>
-        Failed to load this fork: {error instanceof Error ? error.message : String(error)}
-      </p>
-    );
-  }
+  if (isLoading) return <p className="fork-detail muted">Loading&hellip;</p>;
+  if (!fork) return <LoadError what="this fork" error={error} />;
 
   return (
     <div className="stack fork-detail">
       <div className="fork-detail__change">
         <div>
-          <div className="inspector__section-label">Recorded result</div>
+          <div className="section-label">Recorded result</div>
           <Outcome value={fork.forked_at.recorded} error={fork.forked_at.recorded_error} />
         </div>
         <div>
-          <div className="inspector__section-label">Changed to</div>
+          <div className="section-label">Changed to</div>
           <Outcome value={fork.forked_at.changed_to} error={fork.forked_at.changed_to_error} />
         </div>
       </div>
 
       <div>
-        <div className="inspector__section-label">What the run did from there</div>
+        <div className="section-label">What the run did from there</div>
         <CallsAfterChange calls={fork.calls} />
       </div>
 
       {fork.dropped.length > 0 && (
         <div>
-          <div className="inspector__section-label">Recorded, but not done this time</div>
+          <div className="section-label">Recorded, but not done this time</div>
           <ul className="fork-calls">
             {fork.dropped.map((event) => (
               <li key={event.seq} className="fork-call__head">
                 <KindDot kind={event.kind} />
-                <span className="timeline__kind">{event.kind}</span>
-                <span className="mono">{event.name}</span>
+                {event.name}
+                <span className="muted mono">{event.kind}</span>
                 <span className="timeline__seq">#{event.seq}</span>
               </li>
             ))}
@@ -202,22 +172,18 @@ function ForkRow({
   onToggle: () => void;
 }) {
   return (
-    <button
-      type="button"
-      className={open ? "step-rail__item step-rail__item--active" : "step-rail__item"}
-      aria-expanded={open}
-      onClick={onToggle}
-    >
-      <span className="step-rail__idx">#{fork.forked_at.seq}</span>
-      <span className="mono">{fork.forked_at.name}</span>
+    <button type="button" className="fork-row" aria-expanded={open} onClick={onToggle}>
+      <IconChevronRight size={14} />
       <span className="fork-row__change">
-        &rarr; {fork.forked_at.changed_to_error ?? asText(fork.forked_at.changed_to)}
+        <strong>{fork.forked_at.name}</strong>{" "}
+        <span className="muted">#{fork.forked_at.seq} changed to</span>{" "}
+        {fork.forked_at.changed_to_error ?? asText(fork.forked_at.changed_to)}
       </span>
-      <span className="muted fork-row__cost">
-        {fork.live_calls} real call{fork.live_calls === 1 ? "" : "s"} · ${fork.cost_usd.toFixed(4)}{" "}
-        · {new Date(fork.created_at).toLocaleString()}
+      <span className="fork-row__cost">
+        {plural(fork.live_calls, "real call")} for {formatCost(fork.cost_usd)},{" "}
+        <Time iso={fork.created_at} />
       </span>
-      <StatusLabel status={fork.status} />
+      <Badge tone={forkTone(fork.status)}>{fork.status}</Badge>
     </button>
   );
 }
@@ -230,21 +196,15 @@ export default function ForksPanel({ runId }: { runId: string }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const command = `trazo fork ${runId} --at SEQ --result "VALUE" --save`;
 
-  if (isLoading) return <p className="muted">Loading&hellip;</p>;
-  if (!data) {
-    return (
-      <p style={{ color: "var(--status-critical)" }}>
-        Failed to load forks: {error instanceof Error ? error.message : String(error)}
-      </p>
-    );
-  }
+  if (isLoading) return <p className="empty-state empty-state--start">Loading&hellip;</p>;
+  if (!data) return <LoadError what="forks" error={error} />;
 
   return (
-    <div className="stack">
+    <>
       {data.forks.map((fork) => {
         const open = fork.fork_id === openId;
         return (
-          <div key={fork.fork_id}>
+          <div className="fork" key={fork.fork_id}>
             <ForkRow
               fork={fork}
               open={open}
@@ -254,18 +214,18 @@ export default function ForksPanel({ runId }: { runId: string }) {
           </div>
         );
       })}
-      <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
-        {data.forks.length === 0 && "No fork of this run has been saved yet. "}A fork replays the
-        run up to one call, gives that call a different result (or, with --error, makes it fail),
-        and carries on from there. It runs your agent&apos;s code, so it is made where that code is.
-        SEQ is the # of a model, tool or memory-read call above:
-      </p>
-      <div className="row" style={{ gap: 8 }}>
-        <code className="code-block" style={{ flex: 1 }}>
-          {command}
-        </code>
-        <CopyButton value={command} label="Copy fork command" />
+      <div className="fork" style={{ padding: "14px 18px 18px" }}>
+        <p className="page__note">
+          {data.forks.length === 0 && "No fork of this run has been saved yet. "}A fork replays the
+          run up to one call, gives that call a different result (or, with --error, makes it fail),
+          and carries on from there. It runs your agent&apos;s code, so make it where that code is.
+          SEQ is the # of a model, tool or memory-read call above.
+        </p>
+        <div className="command">
+          <code className="code-block">{command}</code>
+          <CopyButton value={command} label="Copy fork command" />
+        </div>
       </div>
-    </div>
+    </>
   );
 }

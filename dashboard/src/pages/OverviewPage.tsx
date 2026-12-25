@@ -1,346 +1,312 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 
-import CostDonut from "../components/charts/CostDonut";
+import type { RunOut } from "../api/runApi";
+import Badge from "../components/Badge";
+import RankedBars, { type RankedItem } from "../components/charts/RankedBars";
 import RunsOverTimeChart from "../components/charts/RunsOverTimeChart";
-import { IconAlert, IconArrowRight, IconChevronDown } from "../components/Icons";
-import LiveBadge from "../components/LiveBadge";
-import StatTile from "../components/StatTile";
+import { SegmentedControl } from "../components/Controls";
+import { IconArrowRight } from "../components/Icons";
+import { Loading, LoadError, PageHead } from "../components/Page";
+import RunLink from "../components/RunLink";
+import StatTile, { Figures } from "../components/StatTile";
 import StatusBadge from "../components/StatusBadge";
-import { useModels, useProjectName, useTools } from "../hooks/useCatalog";
+import Time from "../components/Time";
+import { useDetectionsFeed, useModels, useProjectName, useTools } from "../hooks/useCatalog";
 import { useRuns } from "../hooks/useRuns";
 import { useStats } from "../hooks/useStats";
 import { detectionTitle } from "../lib/detectionTitle";
 import { RANGE_OPTIONS, useFilters } from "../lib/filters";
+import { formatCost, formatDuration, NOT_RECORDED, plural } from "../lib/format";
+import { severityTone } from "../lib/runStatus";
 
-const SEVERITY_COLOR: Record<string, string> = {
-  info: "var(--text-muted)",
-  warn: "var(--status-warning)",
-  critical: "var(--status-critical)",
-};
+const RUNS_SHOWN = 8;
+const INCIDENTS_SHOWN = 6;
+const RANKED_SHOWN = 4;
+// The model and tool rollups take no filters: they cover the latest calls.
+const RECENT_CALLS = "Latest calls, all projects";
 
-const TOP_MODELS_SHOWN = 5;
-const TOP_TOOL_ERRORS_SHOWN = 5;
-
-function relativeTime(iso: string): string {
-  const deltaMs = Date.now() - new Date(iso).getTime();
-  const minutes = Math.round(deltaMs / 60000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.round(hours / 24)}d ago`;
-}
-
-function RangePicker() {
-  const { range, setRange } = useFilters();
+function Panel({
+  title,
+  note,
+  to,
+  empty,
+  children,
+}: {
+  title: string;
+  /** What the panel covers, where the page's own filters do not apply. */
+  note?: string;
+  to?: string;
+  /** Said in place of the content when there is none; undefined while that
+   * is not known yet. */
+  empty: string | null | undefined;
+  children: ReactNode;
+}) {
   return (
-    <label className="select-wrap select-wrap--sm">
-      <select
-        className="select select--sm"
-        value={range.label}
-        onChange={(event) =>
-          setRange(RANGE_OPTIONS.find((r) => r.label === event.target.value) ?? range)
-        }
-      >
-        {RANGE_OPTIONS.map((option) => (
-          <option key={option.label} value={option.label}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-      <IconChevronDown size={12} />
-    </label>
+    <section className="card">
+      <div className="card__head">
+        <div>
+          <h2 className="card__title">{title}</h2>
+          {note && <p className="card__note">{note}</p>}
+        </div>
+        {to && (
+          <Link to={to} className="more-link" aria-label={`View all: ${title}`}>
+            View all <IconArrowRight size={14} />
+          </Link>
+        )}
+      </div>
+      {empty === undefined ? (
+        <div className="card__body">
+          <div className="skeleton" style={{ height: 120 }} />
+        </div>
+      ) : empty ? (
+        <p className="empty-state empty-state--start">{empty}</p>
+      ) : (
+        children
+      )}
+    </section>
   );
 }
 
+function RecentRuns({ runs }: { runs: RunOut[] }) {
+  const projectName = useProjectName();
+  return (
+    <div className="table-scroll">
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Project</th>
+            <th>Run</th>
+            <th>Status</th>
+            <th className="table__num">Duration</th>
+            <th className="table__num">Cost</th>
+            <th className="table__num">Started</th>
+          </tr>
+        </thead>
+        <tbody>
+          {runs.map((run) => (
+            <tr key={run.run_id}>
+              <td className="table__main">{projectName(run.project_id)}</td>
+              <td>
+                <RunLink runId={run.run_id} />
+              </td>
+              <td>
+                <StatusBadge status={run.status} />
+              </td>
+              <td className="table__num">{formatDuration(run.totals.duration_ms)}</td>
+              <td className="table__num">{formatCost(run.totals.cost_usd)}</td>
+              <td className="table__num">
+                <Time iso={run.started_at} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** The largest few, with everything after them added up on one line. */
+function costBars(items: RankedItem[]): RankedItem[] {
+  const spending = items.filter((item) => item.value > 0);
+  if (spending.length <= RANKED_SHOWN + 1) return spending;
+  const rest = spending.slice(RANKED_SHOWN);
+  const value = rest.reduce((sum, item) => sum + item.value, 0);
+  return [
+    ...spending.slice(0, RANKED_SHOWN),
+    { key: "other", name: `${rest.length} others`, value, shown: formatCost(value) },
+  ];
+}
+
 export default function OverviewPage() {
-  const { project, range } = useFilters();
+  const { project, range, setRange } = useFilters();
   const { data: stats, isLoading, isError, error } = useStats({ days: range.days, project });
   const { data: runsPage } = useRuns(project ? { project } : {});
+  const { data: incidentFeed } = useDetectionsFeed({ project, limit: INCIDENTS_SHOWN });
   const { data: modelsPage } = useModels();
   const { data: toolsPage } = useTools();
   const projectName = useProjectName();
 
+  const head = (
+    <PageHead title="Overview" sub={project ? projectName(project) : "All projects"}>
+      <SegmentedControl
+        label="Period"
+        value={range.label}
+        onChange={(label) =>
+          setRange(RANGE_OPTIONS.find((option) => option.label === label) ?? range)
+        }
+        options={RANGE_OPTIONS.map(({ label }) => ({
+          value: label,
+          label: label.replace(/^Last /, "").replace(/^./, (first) => first.toUpperCase()),
+        }))}
+      />
+    </PageHead>
+  );
+
   if (isLoading && !stats) {
     return (
       <div className="page">
-        <p className="muted">Loading overview&hellip;</p>
+        {head}
+        <Loading what="overview" />
       </div>
     );
   }
-
   if (isError || !stats) {
     return (
       <div className="page">
-        <p style={{ color: "var(--status-critical)" }}>
-          Failed to load stats: {error instanceof Error ? error.message : String(error)}
-        </p>
+        {head}
+        <LoadError what="the overview" error={error} />
       </div>
     );
   }
 
-  const runs = runsPage?.runs ?? [];
-  const dailyRuns = stats.daily.map((d) => d.runs);
-  const dailyFailed = stats.daily.map((d) => d.failed_runs);
-  const dailyCost = stats.daily.map((d) => d.cost_usd);
-  const topModels = (modelsPage?.models ?? []).slice(0, TOP_MODELS_SHOWN);
-  const toolsWithErrors = (toolsPage?.tools ?? [])
-    .filter((t) => t.errors > 0)
+  const runs = (runsPage?.runs ?? []).slice(0, RUNS_SHOWN);
+  const incidents = incidentFeed?.detections ?? [];
+  const projects = costBars(
+    stats.cost_by_project.map((entry) => ({
+      key: entry.project_id,
+      name: projectName(entry.project_id),
+      value: entry.cost_usd,
+      shown: formatCost(entry.cost_usd),
+      detail: plural(entry.runs, "run"),
+    })),
+  );
+  const models = costBars(
+    (modelsPage?.models ?? []).map((model) => ({
+      key: `${model.provider}/${model.model}`,
+      name: model.model,
+      value: model.cost_usd,
+      shown: formatCost(model.cost_usd),
+      detail: `${plural(model.calls, "call")}, ${formatDuration(model.avg_latency_ms)} on average`,
+    })),
+  );
+  const failingTools = (toolsPage?.tools ?? [])
+    .filter((tool) => tool.errors > 0)
     .sort((a, b) => b.errors - a.errors)
-    .slice(0, TOP_TOOL_ERRORS_SHOWN);
+    .slice(0, RANKED_SHOWN)
+    .map((tool) => ({
+      key: tool.tool_name,
+      name: tool.tool_name,
+      value: tool.errors,
+      shown: String(tool.errors),
+      detail: `of ${plural(tool.calls, "call")}`,
+    }));
 
   return (
     <div className="page">
-      <div className="page__head">
-        <h1 className="page__title">Overview</h1>
-        <span className="page__sub">
-          {stats.window_runs} run{stats.window_runs === 1 ? "" : "s"}
-          {project ? ` in ${project}` : ""} · {range.label.toLowerCase()}
-        </span>
-        <span style={{ marginLeft: "auto" }} />
-        <RangePicker />
-      </div>
+      {head}
 
-      <div className="stat-grid">
-        <StatTile
-          label="Total Runs"
-          value={String(stats.total_runs)}
-          trend={dailyRuns}
-          trendColor="var(--series-1)"
-          delta={stats.deltas.runs_pct}
-          foot="no prior window"
-        />
-        {/* No sparkline: the daily series has runs/failed_runs per day,
-            not a per-day rate, so a trend here would have to be derived
-            client-side from two other series — exactly the kind of
-            dashboard-computed rollup ARCHITECTURE.md §2.3 rules out. */}
-        <StatTile
-          label="Success Rate"
-          value={stats.success_rate_pct === null ? "—" : `${stats.success_rate_pct.toFixed(1)}%`}
-          foot={`${stats.failed_runs} failed of ${stats.total_runs}`}
-        />
-        <StatTile
-          label="Failed Runs"
-          value={String(stats.failed_runs)}
-          trend={dailyFailed}
-          trendColor="var(--status-critical)"
-          delta={stats.deltas.failed_runs_pct}
-          riseIsGood={false}
-          foot="no prior window"
-        />
-        {/* No sparkline or delta: "active" is an instantaneous count with
-            no per-day series behind it. */}
-        <StatTile label="Active Runs" value={String(stats.active_runs)} foot="currently running" />
-        <StatTile
-          label="Total Cost"
-          value={`$${stats.total_cost_usd.toFixed(2)}`}
-          trend={dailyCost}
-          trendColor="var(--series-3)"
-          delta={stats.deltas.cost_pct}
-          riseIsGood={false}
-          foot="no prior window"
-        />
-        <StatTile
-          label="Avg Cost / Run"
-          value={
-            stats.avg_cost_per_run_usd === null ? "—" : `$${stats.avg_cost_per_run_usd.toFixed(4)}`
-          }
-          foot="unit economics"
-        />
-        <StatTile
-          label="Policy Denials"
-          value={String(stats.policy_denials)}
-          foot="deny + escalate"
-        />
-      </div>
-
-      <div className="grid-2">
-        <div className="card">
-          {/* No range picker here: the one in the page head already drives
-              this chart's window, and a second control bound to the same
-              state reads as an independent filter that doesn't work. */}
-          <div className="card__head">
-            <h2 className="card__title">Runs over time</h2>
-            <span className="muted" style={{ fontSize: 12 }}>
-              {range.label.toLowerCase()}
-            </span>
-          </div>
-          <RunsOverTimeChart daily={stats.daily} />
-        </div>
-
-        <div className="card">
-          <div className="card__head">
-            <h2 className="card__title">Cost by project</h2>
-          </div>
-          <CostDonut
-            costs={stats.cost_by_project}
-            total={stats.total_cost_usd}
-            labelFor={projectName}
+      <section className="card">
+        <Figures columns={6}>
+          <StatTile
+            label="Runs"
+            value={stats.total_runs.toLocaleString()}
+            delta={stats.deltas.runs_pct}
+            foot={`${stats.active_runs} running now`}
           />
+          <StatTile
+            label="Success rate"
+            value={stats.success_rate_pct === null ? NOT_RECORDED : `${stats.success_rate_pct}%`}
+            foot="ended without failing"
+          />
+          <StatTile
+            label="Failed or blocked"
+            value={stats.failed_runs.toLocaleString()}
+            delta={stats.deltas.failed_runs_pct}
+            riseIsGood={false}
+          />
+          <StatTile
+            label="Median duration"
+            value={formatDuration(stats.duration_p50_ms)}
+            foot={`95% within ${formatDuration(stats.duration_p95_ms)}`}
+          />
+          <StatTile
+            label="Cost"
+            value={formatCost(stats.total_cost_usd)}
+            delta={stats.deltas.cost_pct}
+            foot={`${formatCost(stats.avg_cost_per_run_usd)} a run`}
+          />
+          <StatTile
+            label="Policy denials"
+            value={stats.policy_denials.toLocaleString()}
+            foot="including escalations"
+          />
+        </Figures>
+        <div className="chart">
+          <div className="chart__head">
+            <h2 className="card__title">Runs per day</h2>
+            <div className="legend">
+              <span>
+                <span className="swatch" style={{ background: "var(--fill-critical)" }} />
+                Failed or blocked
+              </span>
+              <span>
+                <span className="swatch" style={{ background: "var(--chart-ink)" }} />
+                All other runs
+              </span>
+            </div>
+          </div>
+          <RunsOverTimeChart daily={stats.daily} days={range.days} />
         </div>
-      </div>
+      </section>
 
       <div className="grid-2">
-        <div className="card">
-          <div className="card__head">
-            <h2 className="card__title">Top models by spend</h2>
-            <Link to="/models" className="chip">
-              View all <IconArrowRight />
-            </Link>
-          </div>
-          {topModels.length === 0 ? (
-            <div className="empty-state">No LLM calls recorded yet.</div>
-          ) : (
-            <div className="table-scroll">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Model</th>
-                    <th className="table__num">Calls</th>
-                    <th className="table__num">Cost</th>
-                    <th className="table__num">Avg latency</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {topModels.map((model) => (
-                    <tr key={`${model.provider}/${model.model}`}>
-                      <td className="table__mono">{model.model}</td>
-                      <td className="table__num">{model.calls}</td>
-                      <td className="table__num">${model.cost_usd.toFixed(4)}</td>
-                      <td className="table__num">{model.avg_latency_ms.toFixed(0)}ms</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        <div className="card">
-          <div className="card__head">
-            <h2 className="card__title">Tools with errors</h2>
-            <Link to="/tools" className="chip">
-              View all <IconArrowRight />
-            </Link>
-          </div>
-          {toolsWithErrors.length === 0 ? (
-            <div className="empty-state">No tool errors — all clear.</div>
-          ) : (
-            <div className="table-scroll">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Tool</th>
-                    <th className="table__num">Calls</th>
-                    <th className="table__num">Errors</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {toolsWithErrors.map((tool) => (
-                    <tr key={tool.tool_name}>
-                      <td className="table__mono">{tool.tool_name}</td>
-                      <td className="table__num">{tool.calls}</td>
-                      <td className="table__num" style={{ color: "var(--status-critical)" }}>
-                        {tool.errors}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+        <Panel
+          title="Recent runs"
+          to="/runs"
+          empty={
+            runsPage &&
+            (runs.length === 0 ? "No runs yet. Record an agent with the SDK to see it here." : null)
+          }
+        >
+          <RecentRuns runs={runs} />
+        </Panel>
+        <Panel
+          title="Recent incidents"
+          to="/incidents"
+          empty={incidentFeed && (incidents.length === 0 ? "No incidents raised." : null)}
+        >
+          <ul className="incidents">
+            {incidents.map((detection) => (
+              <li key={detection.detection_id}>
+                <span className="incidents__title">{detectionTitle(detection.detector)}</span>
+                <Badge tone={severityTone(detection.severity)}>{detection.severity}</Badge>
+                <span className="incidents__meta">
+                  <RunLink runId={detection.run_id} />
+                </span>
+                <span className="incidents__meta" style={{ textAlign: "right" }}>
+                  <Time iso={detection.raised_at} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
       </div>
 
-      <div className="grid-2">
-        <div className="card">
-          <div className="card__head">
-            <h2 className="card__title">Live runs</h2>
-            <Link to="/runs" className="chip">
-              View all <IconArrowRight />
-            </Link>
-          </div>
-          {runs.length === 0 ? (
-            <div className="empty-state">
-              No runs yet — instrument an agent with the SDK to see it here.
-            </div>
-          ) : (
-            <div className="table-scroll">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Run ID</th>
-                    <th>Project</th>
-                    <th>Status</th>
-                    <th className="table__num">Events</th>
-                    <th className="table__num">Cost</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {runs.slice(0, 7).map((run) => (
-                    <tr key={run.run_id}>
-                      <td>
-                        <Link className="table__mono" to={`/runs/${run.run_id}`}>
-                          {run.run_id.slice(0, 18)}…
-                        </Link>
-                      </td>
-                      <td className="muted">{projectName(run.project_id)}</td>
-                      <td>
-                        <span className="row" style={{ gap: 6 }}>
-                          <StatusBadge status={run.status} />
-                          {run.status === "running" && <LiveBadge />}
-                        </span>
-                      </td>
-                      <td className="table__num">
-                        {typeof run.totals.events === "number" ? run.totals.events : "—"}
-                      </td>
-                      <td className="table__num">
-                        {typeof run.totals.cost_usd === "number"
-                          ? `$${run.totals.cost_usd.toFixed(2)}`
-                          : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        <div className="card">
-          <div className="card__head">
-            <h2 className="card__title">Recent incidents</h2>
-            <Link to="/incidents" className="chip">
-              View all <IconArrowRight />
-            </Link>
-          </div>
-          {stats.recent_detections.length === 0 ? (
-            <div className="empty-state">No detections raised.</div>
-          ) : (
-            <div>
-              {stats.recent_detections.map((detection) => (
-                <div className="incident" key={detection.detection_id}>
-                  <span
-                    className="incident__icon"
-                    style={{
-                      color: SEVERITY_COLOR[detection.severity] ?? "var(--text-muted)",
-                    }}
-                  >
-                    <IconAlert size={14} />
-                  </span>
-                  <span style={{ minWidth: 0 }}>
-                    <div className="incident__title">{detectionTitle(detection.detector)}</div>
-                    <div className="incident__meta">
-                      <Link to={`/runs/${detection.run_id}`}>{detection.run_id.slice(0, 18)}…</Link>{" "}
-                      · {detection.severity}
-                    </div>
-                  </span>
-                  <span className="incident__when">{relativeTime(detection.raised_at)}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+      <div className="grid-3">
+        <Panel
+          title="Cost by project"
+          note="In this period"
+          empty={projects.length === 0 ? "No cost recorded in this period." : null}
+        >
+          <RankedBars items={projects} />
+        </Panel>
+        <Panel
+          title="Cost by model"
+          note={RECENT_CALLS}
+          to="/models"
+          empty={modelsPage && (models.length === 0 ? "No model cost recorded yet." : null)}
+        >
+          <RankedBars items={models} />
+        </Panel>
+        <Panel
+          title="Failing tools"
+          note={RECENT_CALLS}
+          to="/tools"
+          empty={toolsPage && (failingTools.length === 0 ? "No tool has failed recently." : null)}
+        >
+          <RankedBars items={failingTools} critical />
+        </Panel>
       </div>
     </div>
   );

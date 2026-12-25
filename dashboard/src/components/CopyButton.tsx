@@ -29,8 +29,8 @@ export default function CopyButton({ value, label = "Copy" }: { value: string; l
         if (!navigator.clipboard) setState("failed");
       }}
     >
-      {state === "done" ? <IconCheck /> : <IconCopy />}
-      {state === "failed" && <span style={{ fontSize: 11 }}>unavailable</span>}
+      {state === "done" ? <IconCheck size={14} /> : <IconCopy size={14} />}
+      {state === "failed" && <span>unavailable</span>}
     </button>
   );
 }

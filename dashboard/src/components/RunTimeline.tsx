@@ -1,13 +1,15 @@
-import { useState } from "react";
-
 import type { EventOut } from "../api/runApi";
-import { eventKindChipColor } from "../lib/eventKind";
 import { callError } from "../lib/callError";
-import PayloadDrawer from "./PayloadDrawer";
+import { callLatency, callName } from "../lib/callLabel";
+import { eventKindChipColor } from "../lib/eventKind";
 import { formatPosition } from "../lib/eventOrder";
+import { formatDuration } from "../lib/format";
+import { KindDot } from "./Kind";
 
 interface RunTimelineProps {
   events: EventOut[];
+  selectedEventId: string | null;
+  onSelect: (event: EventOut) => void;
 }
 
 interface StepGroup {
@@ -46,59 +48,64 @@ function groupByStep(events: EventOut[]): StepGroup[] {
   });
 }
 
-/** Kind-colored, step-grouped event timeline with a payload drawer
- * (TRZ-P2-07). Pure rendering of whatever `events` already is — no
- * client-side business logic, per the task's DoD. */
-export default function RunTimeline({ events }: RunTimelineProps) {
-  const [selected, setSelected] = useState<EventOut | null>(null);
-  const groups = groupByStep(events);
+/** Kind-colored, step-grouped event list (TRZ-P2-07). Each call's bar is its
+ * latency against the slowest call in the run, so the slow one stands out. */
+export default function RunTimeline({ events, selectedEventId, onSelect }: RunTimelineProps) {
+  const slowest = Math.max(...events.map((event) => callLatency(event) ?? 0)) || 1;
 
   return (
     <div className="timeline">
-      {groups.map((group, index) => (
+      {groupByStep(events).map((group, index) => (
         <div
           className={group.stepId !== null ? "timeline__step" : undefined}
           key={group.stepId ?? `ungrouped-${index}`}
         >
           {group.stepId !== null && (
-            <div className="timeline__step-name">step: {group.stepName ?? group.stepId}</div>
+            <div className="timeline__step-name">{group.stepName ?? group.stepId}</div>
           )}
           {group.events.map((event) => {
-            const chipColor = eventKindChipColor(event.kind);
             const error = callError(event);
+            const latency = callLatency(event);
             return (
               <button
                 key={event.event_id}
-                id={`evt-${event.event_id}`}
                 type="button"
                 className={
-                  selected?.event_id === event.event_id
+                  selectedEventId === event.event_id
                     ? "timeline__event timeline__event--selected"
                     : "timeline__event"
                 }
-                onClick={() => setSelected(event)}
+                onClick={() => onSelect(event)}
+                title={error ?? undefined}
               >
-                <span
-                  className="chip__dot"
-                  style={
-                    chipColor
-                      ? { background: chipColor }
-                      : { border: "1px solid var(--text-muted)" }
-                  }
-                />
+                <KindDot kind={event.kind} />
                 <span className="timeline__kind">{event.kind}</span>
-                {error && (
-                  <span title={error} style={{ color: "var(--status-critical)" }}>
-                    failed
-                  </span>
-                )}
+                <span className="timeline__name">{callName(event)}</span>
+                <span className="timeline__track">
+                  {latency !== null && (
+                    <span
+                      className="timeline__bar"
+                      style={{
+                        display: "block",
+                        width: `${(latency / slowest) * 100}%`,
+                        background: eventKindChipColor(event.kind) ?? undefined,
+                      }}
+                    />
+                  )}
+                </span>
+                <span className="timeline__time">
+                  {error ? (
+                    <span className="critical">failed</span>
+                  ) : (
+                    latency !== null && formatDuration(latency)
+                  )}
+                </span>
                 <span className="timeline__seq">#{formatPosition(event)}</span>
               </button>
             );
           })}
         </div>
       ))}
-      {selected && <PayloadDrawer event={selected} onClose={() => setSelected(null)} />}
     </div>
   );
 }

@@ -19,7 +19,10 @@
 
 <br>
 
-![A recorded agent run in the Trazo dashboard, showing each step and the model, tool and memory calls it made](docs/assets/run-detail.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/run-detail-dark.png">
+  <img src="docs/assets/run-detail.png" alt="A recorded agent run in the Trazo dashboard, showing each step and the model, tool and memory calls it made">
+</picture>
 
 Trazo records every model call, tool call, and memory access an AI agent makes.
 You can then replay that exact run without calling the model again, change one
@@ -139,7 +142,10 @@ come from your change and not from the model sampling differently. After the
 change, new model calls are real. New tool and memory calls stop the fork unless
 you allow them.
 
-![A saved fork in Replay Studio, comparing the recorded result with the changed one and listing what the agent did next](docs/assets/fork.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/fork-dark.png">
+  <img src="docs/assets/fork.png" alt="A saved fork in Replay Studio, comparing the recorded result with the changed one and listing what the agent did next">
+</picture>
 
 See [Replay and forking](docs/replay.md) for how replay stays deterministic and
 what it does not promise.

@@ -1,11 +1,14 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
 import { isBlobRef, type EventOut } from "../api/runApi";
-import { eventKindChipColor } from "../lib/eventKind";
-import type { StepNode } from "../lib/runGraph";
+import { callName } from "../lib/callLabel";
+import { compareEvents, formatPosition } from "../lib/eventOrder";
+import { formatCost, formatDuration } from "../lib/format";
+import { stepStatus, type StepNode } from "../lib/runGraph";
 import CopyButton from "./CopyButton";
 import { IconChevronLeft, IconChevronRight } from "./Icons";
-import { compareEvents, formatPosition } from "../lib/eventOrder";
+import { KindDot } from "./Kind";
+import Tabs from "./Tabs";
 
 type Tab = "details" | "input" | "output" | "events";
 const TABS: { id: Tab; label: string }[] = [
@@ -30,15 +33,23 @@ function render(value: unknown): string {
   return JSON.stringify(value, null, 2);
 }
 
-function formatDuration(ms: number | null): string {
-  if (ms === null) return "—";
-  return ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${Math.round(ms)}ms`;
-}
-
 /** Which llm.call, if any, best represents this step — used for the
  * model/params rows. A step usually makes at most one. */
 function primaryLlmCall(node: StepNode): EventOut | null {
   return node.boundaries.find((event) => event.kind === "llm.call") ?? null;
+}
+
+function Value({ label, value }: { label: string; value: unknown }) {
+  const text = render(value);
+  return (
+    <div>
+      <div className="section-label">
+        {label}
+        <CopyButton value={text} label={`Copy ${label.toLowerCase()}`} />
+      </div>
+      <pre className="code-block">{text}</pre>
+    </div>
+  );
 }
 
 interface Props {
@@ -59,45 +70,55 @@ export default function StepInspector({ node, stepCount, onPrev, onNext, onSelec
     return (
       <aside className="inspector">
         <div className="inspector__head">
-          <span className="inspector__title">Step Inspector</span>
+          <span className="inspector__title">Step</span>
         </div>
-        <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
-          Select a step in the flow to inspect its calls, state, and token usage.
-        </p>
+        <p className="empty-state empty-state--start">Steps appear here as the run records them.</p>
       </aside>
     );
   }
 
-  const status = payloadField(node.finished, "status");
   const llm = primaryLlmCall(node);
   const llmPayload = (llm?.payload ?? {}) as Record<string, unknown>;
   const params = (llmPayload.params ?? {}) as Record<string, unknown>;
+  const events = [...node.boundaries, ...node.notices].sort(compareEvents);
 
-  const inputValue = payloadField(node.started, "state_before");
-  const outputValue = payloadField(node.finished, "state_after");
+  const details: [string, string][] = [
+    ["Status", stepStatus(node)],
+    ["Started", new Date(node.started.ts).toLocaleTimeString()],
+    ["Duration", formatDuration(node.durationMs)],
+  ];
+  if (typeof llmPayload.model === "string") details.push(["Model", llmPayload.model]);
+  if (typeof llmPayload.provider === "string") details.push(["Provider", llmPayload.provider]);
+  details.push(["Calls", String(node.boundaries.length)]);
+  if (node.tokensIn > 0 || node.tokensOut > 0) {
+    details.push(["Tokens in", node.tokensIn.toLocaleString()]);
+    details.push(["Tokens out", node.tokensOut.toLocaleString()]);
+  }
+  details.push(["Cost", formatCost(node.costUsd)]);
+  // Only what the adapter captured: the fixture demos record params: {},
+  // and an invented temperature would be a lie about what ran.
+  for (const [key, value] of Object.entries(params)) details.push([key, String(value)]);
 
   return (
-    <aside className="inspector">
+    <aside className="inspector" aria-label="Selected step">
       <div className="inspector__head">
-        <span className="inspector__title" title={node.name}>
+        <h2 className="inspector__title" title={node.name}>
           {node.name}
-        </span>
+        </h2>
         <span className="stepper">
           <button
             type="button"
-            className="stepper__btn"
+            className="button button--small button--icon button--quiet"
             onClick={onPrev}
             disabled={node.index === 0}
             aria-label="Previous step"
           >
             <IconChevronLeft />
           </button>
-          <span className="stepper__label">
-            Step {node.index + 1} of {stepCount}
-          </span>
+          {node.index + 1} of {stepCount}
           <button
             type="button"
-            className="stepper__btn"
+            className="button button--small button--icon button--quiet"
             onClick={onNext}
             disabled={node.index >= stepCount - 1}
             aria-label="Next step"
@@ -107,139 +128,62 @@ export default function StepInspector({ node, stepCount, onPrev, onNext, onSelec
         </span>
       </div>
 
-      <div className="tabs" role="tablist">
-        {TABS.map((entry) => (
-          <button
-            key={entry.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === entry.id}
-            className={tab === entry.id ? "tab tab--active" : "tab"}
-            onClick={() => setTab(entry.id)}
-          >
-            {entry.label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Step details" tabs={TABS} active={tab} onChange={setTab} />
 
       {tab === "details" && (
-        <div className="kv">
-          <span className="kv__k">Status</span>
-          <span className="kv__v">
-            {typeof status === "string" ? status : node.finished ? "ok" : "running"}
-          </span>
-          <span className="kv__k">Start time</span>
-          <span className="kv__v">{new Date(node.started.ts).toLocaleTimeString()}</span>
-          <span className="kv__k">Duration</span>
-          <span className="kv__v">{formatDuration(node.durationMs)}</span>
-          {typeof llmPayload.model === "string" && (
-            <>
-              <span className="kv__k">Model</span>
-              <span className="kv__v">{llmPayload.model}</span>
-            </>
-          )}
-          {typeof llmPayload.provider === "string" && (
-            <>
-              <span className="kv__k">Provider</span>
-              <span className="kv__v">{llmPayload.provider}</span>
-            </>
-          )}
-          <span className="kv__k">Boundary calls</span>
-          <span className="kv__v">{node.boundaries.length}</span>
-          {(node.tokensIn > 0 || node.tokensOut > 0) && (
-            <>
-              <span className="kv__k">Tokens</span>
-              <span className="kv__v">
-                {node.tokensIn + node.tokensOut} (&uarr;{node.tokensIn} &darr;
-                {node.tokensOut})
-              </span>
-            </>
-          )}
-          <span className="kv__k">Cost</span>
-          <span className="kv__v">${node.costUsd.toFixed(4)}</span>
-          {/* Only rendered when the adapter actually captured them —
-              the fixture demos record params: {} , and an invented
-              temperature would be a lie about what ran. */}
-          {Object.entries(params).map(([key, value]) => (
-            <span style={{ display: "contents" }} key={key}>
-              <span className="kv__k">{key}</span>
-              <span className="kv__v">{String(value)}</span>
-            </span>
-          ))}
+        <div className="inspector__body" style={{ paddingTop: 6 }}>
+          <dl className="kv">
+            {details.map(([key, value]) => (
+              <Fragment key={key}>
+                <dt>{key}</dt>
+                <dd>{value}</dd>
+              </Fragment>
+            ))}
+          </dl>
         </div>
       )}
 
       {tab === "input" && (
-        <div>
-          <div className="inspector__section-head">
-            <span className="inspector__section-label">State before step</span>
-            <CopyButton value={render(inputValue)} label="Copy input" />
-          </div>
-          <pre className="code-block">{render(inputValue)}</pre>
-          {llm && (
-            <>
-              <div className="inspector__section-head" style={{ marginTop: 10 }}>
-                <span className="inspector__section-label">LLM messages in</span>
-                <CopyButton value={render(llmPayload.messages_in)} label="Copy messages" />
-              </div>
-              <pre className="code-block">{render(llmPayload.messages_in)}</pre>
-            </>
-          )}
+        <div className="inspector__body stack">
+          <Value label="State before" value={payloadField(node.started, "state_before")} />
+          {llm && <Value label="Messages to the model" value={llmPayload.messages_in} />}
         </div>
       )}
 
       {tab === "output" && (
-        <div>
-          <div className="inspector__section-head">
-            <span className="inspector__section-label">State after step</span>
-            <CopyButton value={render(outputValue)} label="Copy output" />
-          </div>
-          <pre className="code-block">{render(outputValue)}</pre>
+        <div className="inspector__body stack">
+          <Value label="State after" value={payloadField(node.finished, "state_after")} />
           {llm && (
-            <>
-              <div className="inspector__section-head" style={{ marginTop: 10 }}>
-                <span className="inspector__section-label">LLM response</span>
-                <CopyButton
-                  value={render(llmPayload.error ?? llmPayload.response)}
-                  label="Copy response"
-                />
-              </div>
-              <pre className="code-block">{render(llmPayload.error ?? llmPayload.response)}</pre>
-            </>
+            <Value
+              label={llmPayload.error ? "Model error" : "Model response"}
+              value={llmPayload.error ?? llmPayload.response}
+            />
           )}
         </div>
       )}
 
-      {tab === "events" && (
-        <div className="stack" style={{ gap: 3 }}>
-          {[...node.boundaries, ...node.notices].length === 0 ? (
-            <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
-              No boundary calls in this step.
-            </p>
-          ) : (
-            [...node.boundaries, ...node.notices].sort(compareEvents).map((event) => {
-              const color = eventKindChipColor(event.kind);
-              return (
-                <button
-                  key={event.event_id}
-                  type="button"
-                  className="timeline__event"
-                  onClick={() => onSelectEvent(event)}
-                >
-                  <span
-                    className="chip__dot"
-                    style={
-                      color ? { background: color } : { border: "1px solid var(--text-muted)" }
-                    }
-                  />
-                  <span className="timeline__kind">{event.kind}</span>
-                  <span className="timeline__seq">#{formatPosition(event)}</span>
-                </button>
-              );
-            })
-          )}
-        </div>
-      )}
+      {tab === "events" &&
+        (events.length === 0 ? (
+          <p className="empty-state empty-state--start" style={{ paddingTop: 16 }}>
+            This step made no calls.
+          </p>
+        ) : (
+          <div className="inspector__body--flush timeline--plain">
+            {events.map((event) => (
+              <button
+                key={event.event_id}
+                type="button"
+                className="timeline__event"
+                onClick={() => onSelectEvent(event)}
+              >
+                <KindDot kind={event.kind} />
+                <span className="timeline__kind">{event.kind}</span>
+                <span className="timeline__name">{callName(event)}</span>
+                <span className="timeline__seq">#{formatPosition(event)}</span>
+              </button>
+            ))}
+          </div>
+        ))}
     </aside>
   );
 }

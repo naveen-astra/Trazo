@@ -99,6 +99,13 @@ export function buildStepNodes(events: EventOut[]): StepNode[] {
   return nodes;
 }
 
+/** The step's own word for how it ended; "running" until it has. */
+export function stepStatus(node: StepNode): string {
+  if (!node.finished) return "running";
+  const status = (node.finished.payload as { status?: unknown }).status;
+  return typeof status === "string" ? status : "ok";
+}
+
 /** Per-kind counts for a node's mini composition bar. */
 export function boundaryMix(node: StepNode): { kind: string; count: number }[] {
   const counts = new Map<string, number>();

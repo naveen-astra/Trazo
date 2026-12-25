@@ -69,7 +69,7 @@ export function usePolicyDecisionsFeed(params: ListPolicyDecisionsFeedParams = {
  * blank.
  */
 export function useProjectName(): (projectId: string) => string {
-  const { data } = useProjects();
+  const { data, isLoading } = useProjects();
   return (projectId: string) =>
-    data?.projects.find((p) => p.project_id === projectId)?.name ?? projectId;
+    data?.projects.find((p) => p.project_id === projectId)?.name ?? (isLoading ? "…" : projectId);
 }

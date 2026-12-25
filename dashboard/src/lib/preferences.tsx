@@ -6,7 +6,8 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 // reload by design; these do not). Settings writes here; App.tsx and
 // FiltersProvider both read from here to seed their own state.
 
-export type Theme = "dark" | "light";
+/** What the person chose; "system" follows the operating system. */
+export type Theme = "system" | "light" | "dark";
 export type Density = "comfortable" | "compact";
 
 const STORAGE_KEYS = {
@@ -33,6 +34,8 @@ function readBool(key: string, fallback: boolean): boolean {
 
 interface Preferences {
   theme: Theme;
+  /** The theme on screen, with "system" already resolved. */
+  resolvedTheme: "light" | "dark";
   setTheme: (theme: Theme) => void;
   density: Density;
   setDensity: (density: Density) => void;
@@ -51,10 +54,25 @@ interface Preferences {
   setNotifyOnPolicyDenial: (enabled: boolean) => void;
 }
 
+const DARK_QUERY = "(prefers-color-scheme: dark)";
+
+function useSystemPrefersDark(): boolean {
+  const [dark, setDark] = useState(() => matchMedia(DARK_QUERY).matches);
+  useEffect(() => {
+    const query = matchMedia(DARK_QUERY);
+    const onChange = () => setDark(query.matches);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
+  return dark;
+}
+
 const PreferencesContext = createContext<Preferences | null>(null);
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>(() => readString(STORAGE_KEYS.theme, "dark"));
+  const [theme, setThemeState] = useState<Theme>(() => readString(STORAGE_KEYS.theme, "system"));
+  const systemPrefersDark = useSystemPrefersDark();
+  const resolvedTheme = theme === "system" ? (systemPrefersDark ? "dark" : "light") : theme;
   const [density, setDensityState] = useState<Density>(() =>
     readString(STORAGE_KEYS.density, "comfortable"),
   );
@@ -80,9 +98,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   // Theme and density apply as attributes on <html> — index.css's
   // [data-theme]/[data-density] selectors key off exactly these.
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.theme = resolvedTheme;
     localStorage.setItem(STORAGE_KEYS.theme, theme);
-  }, [theme]);
+  }, [theme, resolvedTheme]);
 
   useEffect(() => {
     document.documentElement.dataset.density = density;
@@ -126,6 +144,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Preferences>(
     () => ({
       theme,
+      resolvedTheme,
       setTheme: setThemeState,
       density,
       setDensity: setDensityState,
@@ -144,6 +163,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     }),
     [
       theme,
+      resolvedTheme,
       density,
       defaultProject,
       defaultRangeLabel,

@@ -1,116 +1,181 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { API_BASE_URL, getHealthz } from "../api/runApi";
+import { SegmentedControl, Select } from "../components/Controls";
+import { PageHead } from "../components/Page";
 import { useProjects } from "../hooks/useCatalog";
 import { useLiveRefresh } from "../hooks/useLiveRefresh";
 import { useAuth } from "../lib/auth";
 import { RANGE_OPTIONS, useFilters } from "../lib/filters";
-import { usePreferences } from "../lib/preferences";
+import { NOT_RECORDED } from "../lib/format";
+import { usePreferences, type Theme } from "../lib/preferences";
 
-type Section = "appearance" | "preferences" | "notifications" | "security" | "application";
+type Section = "appearance" | "defaults" | "notifications" | "security" | "application";
 
 const SECTIONS: { id: Section; label: string }[] = [
   { id: "appearance", label: "Appearance" },
-  { id: "preferences", label: "Preferences" },
+  { id: "defaults", label: "Defaults" },
   { id: "notifications", label: "Notifications" },
-  { id: "security", label: "Security & Privacy" },
-  { id: "application", label: "Application" },
+  { id: "security", label: "Access" },
+  { id: "application", label: "Connection" },
 ];
 
-function SegmentedControl<T extends string>({
-  value,
-  options,
-  onChange,
+function Panel({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="card">
+      <div className="card__head">
+        <h2 className="card__title">{title}</h2>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Setting({
+  label,
+  hint,
+  nested = false,
+  children,
 }: {
-  value: T;
-  options: { value: T; label: string }[];
-  onChange: (value: T) => void;
+  label: string;
+  hint?: ReactNode;
+  nested?: boolean;
+  children?: ReactNode;
 }) {
   return (
-    <div className="segmented" role="radiogroup">
-      {options.map((option) => (
+    <div className={nested ? "setting setting--nested" : "setting"}>
+      <div className="setting__text">
+        <div className="setting__label">{label}</div>
+        {hint && <p className="setting__hint">{hint}</p>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Toggle({
+  label,
+  checked,
+  disabled = false,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-label={label}
+      aria-checked={checked}
+      disabled={disabled}
+      className={checked ? "toggle toggle--on" : "toggle"}
+      onClick={() => onChange(!checked)}
+    >
+      <span className="toggle__thumb" />
+    </button>
+  );
+}
+
+// A theme's own colours, fixed on purpose: each preview has to look like the
+// theme it stands for, whichever one is on screen.
+const PREVIEW = {
+  light: { page: "#fafafa", panel: "#ffffff", line: "#d0d0d0", ink: "#171717", soft: "#b8b8b8" },
+  dark: { page: "#0d0d0e", panel: "#1e1e20", line: "#39393c", ink: "#ededed", soft: "#6c6c71" },
+};
+
+function Miniature({ theme }: { theme: "light" | "dark" }) {
+  const { page, panel, line, ink, soft } = PREVIEW[theme];
+  return (
+    <>
+      <rect width="132" height="84" fill={page} />
+      <path d="M30.5 0v84" stroke={line} />
+      <rect x="7" y="9" width="12" height="4" rx="2" fill={ink} />
+      {[22, 31, 40].map((y) => (
+        <rect key={y} x="7" y={y} width="16" height="3" rx="1.5" fill={soft} />
+      ))}
+      <rect x="38.5" y="9.5" width="85" height="65" rx="4" fill={panel} stroke={line} />
+      <rect x="45" y="17" width="26" height="4" rx="2" fill={ink} />
+      {[34, 26, 40, 30, 44, 36, 48].map((height, i) => (
+        <rect
+          key={i}
+          x={46 + i * 10.5}
+          y={68 - height * 0.8}
+          width="7"
+          height={height * 0.8}
+          rx="1.5"
+          fill={i === 5 ? ink : soft}
+        />
+      ))}
+    </>
+  );
+}
+
+const THEMES: { value: Theme; label: string }[] = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
+
+function ThemeChoice() {
+  const { theme, setTheme } = usePreferences();
+  return (
+    <div className="theme-choices" role="radiogroup" aria-label="Theme">
+      {THEMES.map(({ value, label }) => (
         <button
-          key={option.value}
+          key={value}
           type="button"
           role="radio"
-          aria-checked={value === option.value}
-          className={
-            value === option.value ? "segmented__btn segmented__btn--active" : "segmented__btn"
-          }
-          onClick={() => onChange(option.value)}
+          aria-checked={theme === value}
+          className="theme-choice"
+          onClick={() => setTheme(value)}
         >
-          {option.label}
+          <svg viewBox="0 0 132 84" aria-hidden>
+            <Miniature theme={value === "dark" ? "dark" : "light"} />
+            {value === "system" && (
+              <>
+                <clipPath id="dark-half">
+                  <path d="M80 0h52v84H52z" />
+                </clipPath>
+                <g clipPath="url(#dark-half)">
+                  <Miniature theme="dark" />
+                </g>
+              </>
+            )}
+          </svg>
+          {label}
         </button>
       ))}
     </div>
   );
 }
 
-function Toggle({
-  checked,
-  onChange,
-  label,
-  id,
-}: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  label: string;
-  id: string;
-}) {
-  return (
-    <label className="toggle-row" htmlFor={id}>
-      <span>{label}</span>
-      <button
-        id={id}
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        className={checked ? "toggle toggle--on" : "toggle"}
-        onClick={() => onChange(!checked)}
-      >
-        <span className="toggle__thumb" />
-      </button>
-    </label>
-  );
-}
-
 function AppearanceSection() {
-  const { theme, setTheme, density, setDensity } = usePreferences();
+  const { density, setDensity } = usePreferences();
   return (
-    <div className="card">
-      <div className="card__head">
-        <h2 className="card__title">Appearance</h2>
-      </div>
-      <div className="stack" style={{ gap: 18 }}>
-        <label className="field">
-          <span className="field__label">Theme</span>
-          <SegmentedControl
-            value={theme}
-            onChange={setTheme}
-            options={[
-              { value: "dark", label: "Dark" },
-              { value: "light", label: "Light" },
-            ]}
-          />
-        </label>
-        <label className="field">
-          <span className="field__label">Density</span>
-          <SegmentedControl
-            value={density}
-            onChange={setDensity}
-            options={[
-              { value: "comfortable", label: "Comfortable" },
-              { value: "compact", label: "Compact" },
-            ]}
-          />
-        </label>
-      </div>
-    </div>
+    <Panel title="Appearance">
+      <Setting label="Theme" hint="System follows your computer's setting.">
+        <ThemeChoice />
+      </Setting>
+      <Setting label="Table rows" hint="Compact fits more rows on the screen.">
+        <SegmentedControl
+          label="Table rows"
+          value={density}
+          onChange={setDensity}
+          options={[
+            { value: "comfortable", label: "Comfortable" },
+            { value: "compact", label: "Compact" },
+          ]}
+        />
+      </Setting>
+    </Panel>
   );
 }
 
-function PreferencesSection() {
+function DefaultsSection() {
   const {
     defaultProject,
     setDefaultProject,
@@ -120,60 +185,42 @@ function PreferencesSection() {
     setLiveUpdatesEnabled,
   } = usePreferences();
   const { data: projectsPage } = useProjects();
-
   return (
-    <div className="card">
-      <div className="card__head">
-        <h2 className="card__title">Preferences</h2>
-      </div>
-      <div className="stack" style={{ gap: 14 }}>
-        <label className="field">
-          <span className="field__label">Default project</span>
-          <span className="muted" style={{ fontSize: 12 }}>
-            What Overview opens to on a fresh load — not the current live filter, which is set from
-            the topbar and resets on reload.
-          </span>
-          <select
-            className="select"
-            value={defaultProject ?? ""}
-            onChange={(event) => setDefaultProject(event.target.value || undefined)}
-          >
-            <option value="">All projects</option>
-            {(projectsPage?.projects ?? []).map((entry) => (
-              <option key={entry.project_id} value={entry.project_id}>
-                {entry.name} ({entry.runs})
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="field">
-          <span className="field__label">Default time range</span>
-          <select
-            className="select"
-            value={defaultRangeLabel}
-            onChange={(event) => setDefaultRangeLabel(event.target.value)}
-          >
-            {RANGE_OPTIONS.map((option) => (
-              <option key={option.label} value={option.label}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
+    <Panel title="Defaults">
+      <Setting label="Project" hint="The project shown when the dashboard opens.">
+        <Select
+          label="Default project"
+          value={defaultProject ?? ""}
+          onChange={(value) => setDefaultProject(value || undefined)}
+        >
+          <option value="">All projects</option>
+          {(projectsPage?.projects ?? []).map((entry) => (
+            <option key={entry.project_id} value={entry.project_id}>
+              {entry.name}
+            </option>
+          ))}
+        </Select>
+      </Setting>
+      <Setting label="Period" hint="How far back the Overview looks when it opens.">
+        <Select label="Default period" value={defaultRangeLabel} onChange={setDefaultRangeLabel}>
+          {RANGE_OPTIONS.map((option) => (
+            <option key={option.label} value={option.label}>
+              {option.label}
+            </option>
+          ))}
+        </Select>
+      </Setting>
+      <Setting
+        label="Live updates"
+        hint="Pages update as events arrive. When off, they update only when you move between pages."
+      >
         <Toggle
-          id="live-updates-toggle"
           label="Live updates"
           checked={liveUpdatesEnabled}
           onChange={setLiveUpdatesEnabled}
         />
-        <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
-          Off stops the SSE subscription entirely — views only refresh when you navigate, instead of
-          the moment an event lands.
-        </p>
-      </div>
-    </div>
+      </Setting>
+    </Panel>
   );
 }
 
@@ -187,169 +234,123 @@ function NotificationsSection() {
     setNotifyOnPolicyDenial,
   } = usePreferences();
   const [permissionDenied, setPermissionDenied] = useState(false);
-  const notificationsSupported = typeof Notification !== "undefined";
+  const supported = typeof Notification !== "undefined";
 
   async function handleToggle(next: boolean) {
-    if (!next) {
-      setDesktopNotificationsEnabled(false);
-      return;
-    }
-    if (!notificationsSupported) return;
-    const permission = await Notification.requestPermission();
-    if (permission === "granted") {
-      setPermissionDenied(false);
-      setDesktopNotificationsEnabled(true);
-    } else {
-      setPermissionDenied(true);
-      setDesktopNotificationsEnabled(false);
-    }
+    const granted = next && (await Notification.requestPermission()) === "granted";
+    setPermissionDenied(next && !granted);
+    setDesktopNotificationsEnabled(granted);
   }
 
   return (
-    <div className="card">
-      <div className="card__head">
-        <h2 className="card__title">Notifications</h2>
-      </div>
-      {!notificationsSupported ? (
-        <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
-          This browser doesn't support desktop notifications.
-        </p>
-      ) : (
-        <div className="stack" style={{ gap: 14 }}>
-          <Toggle
-            id="desktop-notifications-toggle"
-            label="Desktop notifications"
-            checked={desktopNotificationsEnabled}
-            onChange={(checked) => void handleToggle(checked)}
-          />
-          {permissionDenied && (
-            <p style={{ fontSize: 12.5, margin: 0, color: "var(--status-critical)" }}>
-              Browser permission was denied. Re-enable notifications for this site in your browser's
-              site settings, then try again.
-            </p>
-          )}
-          <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
-            Fires a real OS-level notification the moment a matching event streams in — the same
-            live connection every other view uses, not a poll.
-          </p>
-
-          <div
-            className="stack"
-            style={{ gap: 10, opacity: desktopNotificationsEnabled ? 1 : 0.5 }}
-          >
-            <Toggle
-              id="notify-critical-toggle"
-              label="Critical incidents"
-              checked={notifyOnCriticalDetection}
-              onChange={setNotifyOnCriticalDetection}
-            />
-            <Toggle
-              id="notify-denial-toggle"
-              label="Policy denials"
-              checked={notifyOnPolicyDenial}
-              onChange={setNotifyOnPolicyDenial}
-            />
-          </div>
-        </div>
-      )}
-    </div>
+    <Panel title="Notifications">
+      <Setting
+        label="Desktop notifications"
+        hint={
+          !supported ? (
+            "This browser does not support desktop notifications."
+          ) : permissionDenied ? (
+            <span className="critical">
+              The browser blocked notifications. Allow them for this site in the browser&apos;s
+              settings, then try again.
+            </span>
+          ) : (
+            "Shown by your computer while the dashboard is open."
+          )
+        }
+      >
+        <Toggle
+          label="Desktop notifications"
+          checked={desktopNotificationsEnabled}
+          disabled={!supported}
+          onChange={(checked) => void handleToggle(checked)}
+        />
+      </Setting>
+      <Setting label="Critical incidents" nested>
+        <Toggle
+          label="Notify about critical incidents"
+          checked={notifyOnCriticalDetection}
+          disabled={!desktopNotificationsEnabled}
+          onChange={setNotifyOnCriticalDetection}
+        />
+      </Setting>
+      <Setting label="Policy denials" nested>
+        <Toggle
+          label="Notify about policy denials"
+          checked={notifyOnPolicyDenial}
+          disabled={!desktopNotificationsEnabled}
+          onChange={setNotifyOnPolicyDenial}
+        />
+      </Setting>
+    </Panel>
   );
 }
 
-function SecuritySection() {
+function AccessSection() {
   const { authRequired, signOut } = useAuth();
-
   return (
-    <div className="card">
-      <div className="card__head">
-        <h2 className="card__title">Security & Privacy</h2>
-      </div>
-      <div className="stack" style={{ gap: 12 }}>
-        <div className="field">
-          <span className="field__label">Dashboard sign-in</span>
-          <span className="muted" style={{ fontSize: 12 }}>
-            {authRequired
-              ? "Required. Sessions last 12 hours by default, and end on sign-out or when the password changes."
-              : "Not required. This is a development deployment with no dashboard password set, so keep it on localhost or a private network."}
-          </span>
-          {authRequired && (
-            <div>
-              <button type="button" className="replay-btn" onClick={() => void signOut()}>
-                Sign out
-              </button>
-            </div>
-          )}
-        </div>
-        <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: "var(--text-secondary)" }}>
-          <li>
-            Sending events and evaluating policy always require the server API key (
-            <code className="mono">TRAZO_API_KEY</code>). A dashboard session can read, never write.
-          </li>
-          <li>
-            The SDK and CLI read with the same API key as a bearer token, so replay and{" "}
-            <code className="mono">trazo tail</code> work against a protected deployment.
-          </li>
-          <li>
-            There is one shared dashboard password, not per-user accounts or teams — this deployment
-            is not multi-tenant.
-          </li>
-        </ul>
-      </div>
-    </div>
+    <Panel title="Access">
+      <Setting
+        label={authRequired ? "Password required" : "No password set"}
+        hint={
+          authRequired
+            ? "A session lasts 12 hours by default. It also ends when you sign out or the password changes."
+            : "Anyone who can reach this address can read its runs. Keep it on your own computer or a private network."
+        }
+      >
+        {authRequired && (
+          <button type="button" className="button" onClick={() => void signOut()}>
+            Sign out
+          </button>
+        )}
+      </Setting>
+      <ul className="settings-list">
+        <li>The dashboard can only read. Signing in never allows sending or changing events.</li>
+        <li>
+          Sending events and checking policy need the server&apos;s API key (
+          <code className="mono">TRAZO_API_KEY</code>). The SDK and command line read with the same
+          key.
+        </li>
+        <li>Everyone shares one password. There are no separate accounts or teams.</li>
+      </ul>
+    </Panel>
   );
 }
 
-function ApplicationSection() {
+function ConnectionSection() {
   const { project } = useFilters();
   const { liveUpdatesEnabled } = usePreferences();
-  const { connected, streaming } = useLiveRefresh(project, { enabled: liveUpdatesEnabled });
+  const { connected } = useLiveRefresh(project, { enabled: liveUpdatesEnabled });
   const { data: healthz } = useQuery({
     queryKey: ["healthz"],
     queryFn: getHealthz,
     staleTime: 60_000,
   });
 
+  const stream = !liveUpdatesEnabled
+    ? "Off, in Defaults"
+    : connected === null
+      ? "Connecting"
+      : connected
+        ? "Connected"
+        : "Disconnected";
   return (
-    <div className="card">
-      <div className="card__head">
-        <h2 className="card__title">Application</h2>
+    <Panel title="Connection">
+      <div className="card__body">
+        <dl className="kv">
+          <dt>Control plane</dt>
+          <dd className="mono">{API_BASE_URL || window.location.origin}</dd>
+          <dt>Version</dt>
+          <dd>{healthz?.version ?? NOT_RECORDED}</dd>
+          <dt>Live updates</dt>
+          <dd className={connected === false ? "critical" : undefined}>{stream}</dd>
+        </dl>
+        <p className="page__note" style={{ marginTop: 10 }}>
+          Pages update when the server announces a new event. If the connection drops, they keep
+          showing the last data received.
+        </p>
       </div>
-      <div className="kv">
-        <span className="kv__k">Control plane</span>
-        <span className="kv__v mono" style={{ fontSize: 12 }}>
-          {API_BASE_URL || `${window.location.origin} (same origin)`}
-        </span>
-        <span className="kv__k">Version</span>
-        <span className="kv__v mono" style={{ fontSize: 12 }}>
-          {healthz?.version ?? "—"}
-        </span>
-        <span className="kv__k">Live stream</span>
-        <span
-          className="kv__v"
-          style={{
-            color: liveUpdatesEnabled
-              ? connected
-                ? "var(--status-good)"
-                : "var(--status-critical)"
-              : "var(--text-muted)",
-          }}
-        >
-          {liveUpdatesEnabled
-            ? connected
-              ? streaming
-                ? "receiving events"
-                : "connected"
-              : "disconnected"
-            : "off (Preferences)"}
-        </span>
-        <span className="kv__k">Refresh model</span>
-        <span className="kv__v">SSE-driven</span>
-      </div>
-      <p className="muted" style={{ fontSize: 12.5, marginTop: 12, marginBottom: 0 }}>
-        Views re-read when the server streams a new event, not on a timer. If the stream drops, data
-        stays as-of the last event received until you navigate.
-      </p>
-    </div>
+    </Panel>
   );
 }
 
@@ -358,36 +359,26 @@ export default function SettingsPage() {
 
   return (
     <div className="page">
-      <div className="page__head">
-        <h1 className="page__title">Settings</h1>
-        <span className="page__sub">appearance, preferences, and connection status</span>
-      </div>
-
+      <PageHead title="Settings" sub="Kept in this browser." />
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings sections">
           {SECTIONS.map((section) => (
             <button
               key={section.id}
               type="button"
-              className={
-                active === section.id
-                  ? "settings-nav__item settings-nav__item--active"
-                  : "settings-nav__item"
-              }
+              className={active === section.id ? "nav-item nav-item--active" : "nav-item"}
+              aria-current={active === section.id ? "true" : undefined}
               onClick={() => setActive(section.id)}
             >
               {section.label}
             </button>
           ))}
         </nav>
-
-        <div>
-          {active === "appearance" && <AppearanceSection />}
-          {active === "preferences" && <PreferencesSection />}
-          {active === "notifications" && <NotificationsSection />}
-          {active === "security" && <SecuritySection />}
-          {active === "application" && <ApplicationSection />}
-        </div>
+        {active === "appearance" && <AppearanceSection />}
+        {active === "defaults" && <DefaultsSection />}
+        {active === "notifications" && <NotificationsSection />}
+        {active === "security" && <AccessSection />}
+        {active === "application" && <ConnectionSection />}
       </div>
     </div>
   );

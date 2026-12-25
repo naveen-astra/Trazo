@@ -5,14 +5,8 @@ export default function LogsPage() {
     <EventFeedPage
       kind="sdk.diagnostic"
       title="Logs"
-      subtitle="sdk.diagnostic events — the SDK reporting on itself"
-      emptyMessage={
-        <>
-          No diagnostics recorded. The SDK emits <code className="mono">sdk.diagnostic</code> only
-          when it has something to report (dropped events, degraded shipping) — an empty log here is
-          the healthy case.
-        </>
-      }
+      subtitle="What the recorder reports about itself"
+      emptyMessage="Nothing to report, which is the healthy case. The recorder writes here only when something goes wrong, such as dropped events."
     />
   );
 }

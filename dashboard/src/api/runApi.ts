@@ -75,7 +75,7 @@ async function fetchJson<T>(path: string): Promise<T> {
     throw new UnauthorizedError(path);
   }
   if (!response.ok) {
-    throw new Error(`${path} -> HTTP ${response.status}`);
+    throw new ApiError(response.status, `${path} -> HTTP ${response.status}`, null);
   }
   return (await response.json()) as T;
 }

@@ -1,23 +1,36 @@
-// Run-status presentation (TRZ-P2-07). Status colors are the dataviz
-// skill's fixed, never-themed status palette — reserved for exactly this
-// (a state), never reused as a categorical series color. Always paired
-// with the visible text label (never color alone).
-export type RunStatus = "running" | "ok" | "error" | "blocked" | "cancelled" | "stale";
+// State colours, for everything that has a state: runs, incidents, policy
+// decisions and forks. components/Badge.tsx draws them, always beside the
+// word, so nothing is told by colour alone.
+export type Tone = "good" | "warning" | "critical" | "neutral" | "active";
 
-interface StatusStyle {
-  color: string;
-  label: string;
-}
-
-const STATUS_STYLE: Record<RunStatus, StatusStyle> = {
-  running: { color: "var(--text-muted)", label: "running" },
-  ok: { color: "var(--status-good)", label: "ok" },
-  error: { color: "var(--status-critical)", label: "error" },
-  blocked: { color: "var(--status-warning)", label: "blocked" },
-  stale: { color: "var(--status-warning)", label: "stale" },
-  cancelled: { color: "var(--text-muted)", label: "cancelled" },
+const RUN_STATUS: Record<string, Tone> = {
+  running: "active",
+  ok: "good",
+  error: "critical",
+  blocked: "warning",
+  stale: "warning",
+  cancelled: "neutral",
 };
 
-export function runStatusStyle(status: string): StatusStyle {
-  return STATUS_STYLE[status as RunStatus] ?? { color: "var(--text-muted)", label: status };
-}
+const SEVERITY: Record<string, Tone> = {
+  info: "neutral",
+  warn: "warning",
+  critical: "critical",
+};
+
+const DECISION: Record<string, Tone> = {
+  allow: "good",
+  escalate: "warning",
+  deny: "critical",
+};
+
+const FORK_STATUS: Record<string, Tone> = {
+  finished: "good",
+  stopped: "warning",
+  error: "critical",
+};
+
+export const runTone = (status: string): Tone => RUN_STATUS[status] ?? "neutral";
+export const severityTone = (severity: string): Tone => SEVERITY[severity] ?? "neutral";
+export const decisionTone = (decision: string): Tone => DECISION[decision] ?? "neutral";
+export const forkTone = (status: string): Tone => FORK_STATUS[status] ?? "neutral";

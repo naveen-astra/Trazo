@@ -1,16 +1,7 @@
-import { runStatusStyle } from "../lib/runStatus";
+import { runTone } from "../lib/runStatus";
+import Badge from "./Badge";
 
-interface StatusBadgeProps {
-  status: string;
-}
-
-/** Status color + text label together — never color alone (dataviz skill). */
-export default function StatusBadge({ status }: StatusBadgeProps) {
-  const style = runStatusStyle(status);
-  return (
-    <span className="badge" style={{ color: style.color }}>
-      <span className="badge__dot" />
-      {style.label}
-    </span>
-  );
+/** A run's status. A run still in progress pulses. */
+export default function StatusBadge({ status }: { status: string }) {
+  return <Badge tone={runTone(status)}>{status}</Badge>;
 }

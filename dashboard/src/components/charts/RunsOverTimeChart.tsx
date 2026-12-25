@@ -1,195 +1,213 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { StatsDailyPoint } from "../../api/runApi";
+import { formatCost } from "../../lib/format";
 
-// Two series on ONE y-axis (runs and failed runs are the same unit —
-// counts — so they share a scale; the dataviz skill's hardest rule is
-// never a second y-scale). Colors: categorical slot 1 for the total,
-// the fixed status-critical step for failures, validated together
-// against this dark surface (all-pairs CVD dE 25.7, normal-vision 31.9).
-// Failure is a state, not a series identity, which is exactly what the
-// status palette is reserved for — and the legend below means hue never
-// carries it alone.
+// One column per day, failed runs stacked on the rest. The API lists only the
+// days that had runs, so days are placed on a real calendar here: a quiet
+// weekend shows as a gap instead of silently closing up.
 
-const PAD = { top: 10, right: 10, bottom: 22, left: 34 };
-const HEIGHT = 190;
+const HEIGHT = 210;
+const PAD = { top: 6, bottom: 26, left: 34 };
+const DAY_MS = 86_400_000;
+const MAX_COLUMN = 24;
+const LABEL_SPACE = 92;
+
+const dayNumber = (date: string) => Math.round(Date.parse(`${date}T00:00:00Z`) / DAY_MS);
+const isoDay = (day: number) => new Date(day * DAY_MS).toISOString().slice(0, 10);
+
+function dayLabel(day: number, withWeekday = false): string {
+  return new Date(day * DAY_MS).toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    weekday: withWeekday ? "short" : undefined,
+    timeZone: "UTC",
+  });
+}
+
+function calendar(daily: StatsDailyPoint[], days: number | undefined): StatsDailyPoint[] {
+  const byDate = new Map(daily.map((point) => [point.date, point]));
+  const known = daily.map((point) => dayNumber(point.date));
+  const today = Math.floor(Date.now() / DAY_MS);
+  const last = Math.max(today, ...known);
+  const first = Math.min(...known, days ? last - days + 1 : last);
+  return Array.from({ length: last - first + 1 }, (_, i) => {
+    const date = isoDay(first + i);
+    return byDate.get(date) ?? { date, runs: 0, failed_runs: 0, cost_usd: 0 };
+  });
+}
+
+/** Whole-number gridlines at a step of 1, 2 or 5 times a power of ten. */
+function countTicks(max: number): number[] {
+  const rough = Math.max(1, max / 4);
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].map((m) => m * power).find((s) => s >= rough) ?? 10 * power;
+  const ticks = [0];
+  while ((ticks[ticks.length - 1] ?? 0) < max) ticks.push(ticks.length * step);
+  return ticks;
+}
+
+/** A column with its top corners rounded and its foot square. */
+function column(x: number, y: number, width: number, height: number): string {
+  const r = Math.min(3, width / 2, height);
+  return `M${x},${y + height}V${y + r}Q${x},${y} ${x + r},${y}H${x + width - r}Q${x + width},${y} ${x + width},${y + r}V${y + height}Z`;
+}
 
 interface Props {
   daily: StatsDailyPoint[];
+  /** The window being shown, or undefined for all time. */
+  days?: number;
 }
 
-function niceTicks(max: number): number[] {
-  if (max <= 4) return [0, Math.max(1, max)];
-  const step = Math.ceil(max / 3);
-  return [0, step, step * 2, step * 3];
-}
+export default function RunsOverTimeChart({ daily, days }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  const [active, setActive] = useState<number | null>(null);
+  const empty = daily.length === 0;
 
-export default function RunsOverTimeChart({ daily }: Props) {
-  const [hover, setHover] = useState<number | null>(null);
-  const [width, setWidth] = useState(560);
+  useEffect(() => {
+    const node = box.current;
+    if (!node) return;
+    const observer = new ResizeObserver(() => setWidth(node.clientWidth));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [empty]);
 
-  if (daily.length === 0) {
-    return <div className="chart-empty">No runs recorded yet.</div>;
-  }
+  if (empty) return <div className="empty-state">No runs in this period.</div>;
 
-  const innerW = Math.max(60, width - PAD.left - PAD.right);
+  const points = calendar(daily, days);
+  const innerW = Math.max(0, width - PAD.left);
   const innerH = HEIGHT - PAD.top - PAD.bottom;
-  const ticks = niceTicks(Math.max(...daily.map((d) => d.runs), 1));
-  const yMax = ticks[ticks.length - 1] || 1;
-
-  // A single point has no span to divide; center it instead of dividing
-  // by zero.
-  const xAt = (i: number) => (daily.length === 1 ? innerW / 2 : (i / (daily.length - 1)) * innerW);
-  const yAt = (v: number) => innerH - (v / yMax) * innerH;
-
-  const path = (pick: (d: StatsDailyPoint) => number) =>
-    daily
-      .map((d, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(pick(d)).toFixed(1)}`)
-      .join(" ");
-
-  const active = hover === null ? null : (daily[hover] ?? null);
-  // Sliced to MM-DD; both are present given the length guard above.
-  const firstDate = daily[0]?.date.slice(5) ?? "";
-  const lastDate = daily.length > 1 ? (daily[daily.length - 1]?.date.slice(5) ?? "") : "";
+  const ticks = countTicks(Math.max(...points.map((p) => p.runs)));
+  const top = ticks[ticks.length - 1] || 1;
+  const slot = innerW / points.length;
+  const barW = Math.max(1, Math.min(MAX_COLUMN, slot > 6 ? slot * 0.68 : slot - 1));
+  const y = (value: number) => PAD.top + innerH * (1 - value / top);
+  const centre = (i: number) => PAD.left + slot * (i + 0.5);
+  const labelEvery = Math.max(1, Math.ceil(LABEL_SPACE / Math.max(slot, 1)));
+  const shown = active === null ? undefined : points[active];
 
   return (
-    <div>
-      <div className="chart-legend" style={{ marginBottom: 6 }}>
-        <span className="chart-legend__item">
-          <span className="chart-legend__swatch" style={{ background: "var(--series-1)" }} />
-          Total runs
-        </span>
-        <span className="chart-legend__item">
-          <span className="chart-legend__swatch" style={{ background: "var(--status-critical)" }} />
-          Failed runs
-        </span>
-      </div>
-
+    <div
+      ref={box}
+      style={{ position: "relative" }}
+      onMouseLeave={() => setActive(null)}
+      onMouseMove={(event) => {
+        const x = event.clientX - event.currentTarget.getBoundingClientRect().left - PAD.left;
+        const i = Math.floor(x / slot);
+        setActive(i >= 0 && i < points.length ? i : null);
+      }}
+    >
       <svg
-        viewBox={`0 0 ${width} ${HEIGHT}`}
-        width="100%"
         height={HEIGHT}
         role="img"
-        aria-label="Runs and failed runs per day"
-        ref={(node) => {
-          const measured = node?.getBoundingClientRect().width;
-          if (measured && Math.abs(measured - width) > 8) setWidth(measured);
-        }}
-        onMouseLeave={() => setHover(null)}
-        onMouseMove={(event) => {
-          const box = event.currentTarget.getBoundingClientRect();
-          const scale = width / box.width;
-          const x = (event.clientX - box.left) * scale - PAD.left;
-          const ratio = daily.length === 1 ? 0 : x / innerW;
-          const index = Math.round(ratio * (daily.length - 1));
-          setHover(Math.min(daily.length - 1, Math.max(0, index)));
+        aria-label="Runs per day. Use the left and right arrow keys to read each day."
+        tabIndex={0}
+        onBlur={() => setActive(null)}
+        onKeyDown={(event) => {
+          const move = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+          if (!move) return;
+          event.preventDefault();
+          setActive((i) =>
+            i === null ? points.length - 1 : Math.min(points.length - 1, Math.max(0, i + move)),
+          );
         }}
       >
-        <g transform={`translate(${PAD.left},${PAD.top})`}>
-          {/* recessive gridlines + axis labels, never competing with the marks */}
-          {ticks.map((t) => (
-            <g key={t}>
-              <line
-                x1={0}
-                y1={yAt(t)}
-                x2={innerW}
-                y2={yAt(t)}
-                stroke="var(--grid)"
-                strokeWidth="1"
-              />
-              <text
-                x={-8}
-                y={yAt(t)}
-                textAnchor="end"
-                dominantBaseline="middle"
-                fontSize="10"
-                fill="var(--text-muted)"
-              >
-                {t}
-              </text>
-            </g>
-          ))}
-
-          {active && (
+        {ticks.map((tick) => (
+          <g key={tick}>
             <line
-              x1={xAt(hover as number)}
-              y1={0}
-              x2={xAt(hover as number)}
-              y2={innerH}
-              stroke="var(--border-strong)"
-              strokeWidth="1"
+              x1={PAD.left}
+              x2={width}
+              y1={y(tick)}
+              y2={y(tick)}
+              stroke={tick === 0 ? "var(--border-strong)" : "var(--grid)"}
             />
-          )}
-
-          <path
-            d={path((d) => d.runs)}
-            fill="none"
-            stroke="var(--series-1)"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d={path((d) => d.failed_runs)}
-            fill="none"
-            stroke="var(--status-critical)"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-
-          {active && hover !== null && (
-            <>
-              {/* 2px surface ring so an overlapping marker still reads as
-                  two distinct marks, not one blob */}
-              <circle
-                cx={xAt(hover)}
-                cy={yAt(active.runs)}
-                r="4"
-                fill="var(--series-1)"
-                stroke="var(--surface-1)"
-                strokeWidth="2"
-              />
-              <circle
-                cx={xAt(hover)}
-                cy={yAt(active.failed_runs)}
-                r="4"
-                fill="var(--status-critical)"
-                stroke="var(--surface-1)"
-                strokeWidth="2"
-              />
-            </>
-          )}
-
-          {/* first/last date only — a label per point collides at any real
-              corpus size */}
-          <text y={innerH + 15} fontSize="10" fill="var(--text-muted)">
-            {firstDate}
-          </text>
-          {lastDate && (
-            <text
-              x={innerW}
-              y={innerH + 15}
-              textAnchor="end"
-              fontSize="10"
-              fill="var(--text-muted)"
-            >
-              {lastDate}
+            <text x={PAD.left - 10} y={y(tick)} textAnchor="end" dominantBaseline="middle">
+              {tick}
             </text>
-          )}
-        </g>
+          </g>
+        ))}
+        {active !== null && (
+          <rect
+            x={PAD.left + slot * active}
+            y={PAD.top}
+            width={slot}
+            height={innerH}
+            fill="var(--text-primary)"
+            opacity="0.06"
+          />
+        )}
+        {width > 0 &&
+          points.map((point, i) => {
+            const x = centre(i) - barW / 2;
+            const base = y(0);
+            const failedH = base - y(point.failed_runs);
+            const okH = base - y(point.runs - point.failed_runs);
+            // A gap in the panel's own colour keeps the two parts distinct.
+            const gap = failedH > 0 && okH > 4 ? 2 : 0;
+            return (
+              <g key={point.date}>
+                {okH > 0 &&
+                  (failedH > 0 ? (
+                    <rect
+                      x={x}
+                      y={base - okH + gap}
+                      width={barW}
+                      height={okH - gap}
+                      fill="var(--chart-ink)"
+                    />
+                  ) : (
+                    <path d={column(x, base - okH, barW, okH)} fill="var(--chart-ink)" />
+                  ))}
+                {failedH > 0 && (
+                  <path
+                    d={column(x, base - okH - failedH, barW, failedH)}
+                    fill="var(--fill-critical)"
+                  />
+                )}
+              </g>
+            );
+          })}
+        {points.map((point, i) =>
+          // Counted back from today, which is always labelled.
+          (points.length - 1 - i) % labelEvery === 0 && centre(i) > PAD.left + 14 ? (
+            <text
+              key={point.date}
+              x={Math.min(centre(i), width - 22)}
+              y={HEIGHT - 6}
+              textAnchor="middle"
+            >
+              {dayLabel(dayNumber(point.date))}
+            </text>
+          ) : null,
+        )}
       </svg>
 
-      <div style={{ minHeight: 18, fontSize: 12, color: "var(--text-secondary)" }}>
-        {active ? (
-          <>
-            <span className="mono">{active.date}</span> · {active.runs} runs · {active.failed_runs}{" "}
-            failed · ${active.cost_usd.toFixed(4)}
-          </>
-        ) : (
-          <span className="muted">Hover the chart for a day&apos;s detail.</span>
-        )}
-      </div>
+      {shown && active !== null && (
+        <div
+          className="tooltip"
+          role="status"
+          style={
+            centre(active) > width / 2
+              ? { top: 0, right: width - centre(active) + slot / 2 + 10 }
+              : { top: 0, left: centre(active) + slot / 2 + 10 }
+          }
+        >
+          <div className="tooltip__title">{dayLabel(dayNumber(shown.date), true)}</div>
+          <div className="tooltip__row">
+            <span className="swatch" style={{ background: "var(--chart-ink)" }} />
+            All other runs<b>{shown.runs - shown.failed_runs}</b>
+          </div>
+          <div className="tooltip__row">
+            <span className="swatch" style={{ background: "var(--fill-critical)" }} />
+            Failed or blocked<b>{shown.failed_runs}</b>
+          </div>
+          <div className="tooltip__row">
+            <span className="swatch swatch--none" style={{ visibility: "hidden" }} />
+            Cost<b>{formatCost(shown.cost_usd)}</b>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,8 +1,12 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { blobUrl, isBlobRef, type EventOut } from "../api/runApi";
 import { callError } from "../lib/callError";
+import { callName } from "../lib/callLabel";
 import { formatPosition } from "../lib/eventOrder";
+import CopyButton from "./CopyButton";
+import { IconClose } from "./Icons";
+import { KindIcon } from "./Kind";
 
 interface BlobFieldProps {
   field: string;
@@ -31,16 +35,22 @@ export function BlobField({ field, sha256 }: BlobFieldProps) {
 
   return (
     <div className="blob-field">
-      <strong>{field}</strong> is offloaded ({sha256.slice(0, 18)}
-      &hellip;)
+      <span>
+        <strong>{field}</strong> is stored separately because of its size.
+      </span>
       {content === null ? (
-        <button type="button" className="blob-field__fetch" onClick={fetchBlob} disabled={loading}>
-          {loading ? "fetching…" : "fetch blob"}
+        <button
+          type="button"
+          className="button button--small"
+          onClick={fetchBlob}
+          disabled={loading}
+        >
+          {loading ? "Loading…" : "Load it"}
         </button>
       ) : (
-        <pre>{content}</pre>
+        <pre className="code-block">{content}</pre>
       )}
-      {error && <p style={{ color: "var(--status-critical)" }}>{error}</p>}
+      {error && <p className="critical">{error}</p>}
     </div>
   );
 }
@@ -89,24 +99,25 @@ function MemoryInspector({ event }: MemoryInspectorProps) {
   const docs = isBlobRef(payload.results) ? null : normalizeRetrievedDocs(payload.results);
 
   return (
-    <section className="memory-inspector">
-      <p className="memory-inspector__query">
-        <strong>query:</strong> {typeof query === "string" ? query : JSON.stringify(query)}
-        {typeof k === "number" ? ` · k=${k}` : ""}
-      </p>
+    <section>
+      <div className="section-label">Query{typeof k === "number" ? `, top ${k}` : ""}</div>
+      <pre className="code-block">{typeof query === "string" ? query : JSON.stringify(query)}</pre>
+      <div className="section-label" style={{ marginTop: 12 }}>
+        Documents returned
+      </div>
       {docs === null ? (
-        <p style={{ color: "var(--text-muted)" }}>
-          results offloaded — fetch the blob below to inspect them.
-        </p>
+        <p className="muted">Stored separately because of their size. Load them below.</p>
       ) : docs.length === 0 ? (
-        <p style={{ color: "var(--text-muted)" }}>no documents retrieved</p>
+        <p className="muted">None.</p>
       ) : (
-        <ol className="memory-inspector__docs">
+        <ol className="memory-docs">
           {docs.map((doc, index) => (
             <li key={index}>
-              <span className="memory-inspector__doc-text">{doc.document}</span>
+              <span>{doc.document}</span>
               {doc.score !== null && (
-                <span className="memory-inspector__doc-score">score {doc.score.toFixed(3)}</span>
+                <span className="memory-docs__score" title="Similarity score">
+                  {doc.score.toFixed(3)}
+                </span>
               )}
             </li>
           ))}
@@ -127,27 +138,60 @@ interface PayloadDrawerProps {
  * the raw payload (TRZ-P6-06). */
 export default function PayloadDrawer({ event, onClose }: PayloadDrawerProps) {
   const error = callError(event);
+  const name = callName(event);
+  const payload = JSON.stringify(event.payload, null, 2);
   const blobFields = Object.entries(event.payload).filter(([, value]) => isBlobRef(value));
+  const closeButton = useRef<HTMLButtonElement>(null);
+
+  // Move into the drawer on opening, and back to what opened it on closing.
+  useEffect(() => {
+    const opener = document.activeElement;
+    closeButton.current?.focus();
+    return () => {
+      if (opener instanceof HTMLElement) opener.focus();
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (key: KeyboardEvent) => {
+      if (key.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
 
   return (
     <div className="payload-drawer" role="dialog" aria-label={`payload for ${event.kind}`}>
-      <button type="button" className="payload-drawer__close" onClick={onClose} aria-label="close">
-        &times;
-      </button>
-      <h2>{event.kind}</h2>
-      <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem" }}>
-        seq {formatPosition(event)} &middot; {event.ts}
-      </p>
-      {error && <p style={{ color: "var(--status-critical)" }}>failed: {error}</p>}
+      <div className="payload-drawer__head">
+        <KindIcon kind={event.kind} />
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <h2>{event.kind}</h2>
+          <p className="muted">
+            {name && `${name}, `}#{formatPosition(event)}, {new Date(event.ts).toLocaleString()}
+          </p>
+        </div>
+        <button
+          ref={closeButton}
+          type="button"
+          className="button button--icon button--quiet"
+          onClick={onClose}
+          aria-label="Close"
+        >
+          <IconClose size={18} />
+        </button>
+      </div>
+      {error && <p className="payload-drawer__error">failed: {error}</p>}
       {event.kind === "memory.read" && <MemoryInspector event={event} />}
-      {blobFields.length > 0 && (
-        <section>
-          {blobFields.map(([field, value]) => (
-            <BlobField key={field} field={field} sha256={(value as { $blob: string }).$blob} />
-          ))}
-        </section>
-      )}
-      <pre>{JSON.stringify(event.payload, null, 2)}</pre>
+      {blobFields.map(([field, value]) => (
+        <BlobField key={field} field={field} sha256={(value as { $blob: string }).$blob} />
+      ))}
+      <section>
+        <div className="section-label">
+          Payload
+          <CopyButton value={payload} label="Copy payload" />
+        </div>
+        <pre className="code-block">{payload}</pre>
+      </section>
     </div>
   );
 }
