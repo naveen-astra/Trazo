@@ -34,8 +34,6 @@ function readBool(key: string, fallback: boolean): boolean {
 
 interface Preferences {
   theme: Theme;
-  /** The theme on screen, with "system" already resolved. */
-  resolvedTheme: "light" | "dark";
   setTheme: (theme: Theme) => void;
   density: Density;
   setDensity: (density: Density) => void;
@@ -144,7 +142,6 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Preferences>(
     () => ({
       theme,
-      resolvedTheme,
       setTheme: setThemeState,
       density,
       setDensity: setDensityState,
@@ -163,7 +160,6 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     }),
     [
       theme,
-      resolvedTheme,
       density,
       defaultProject,
       defaultRangeLabel,

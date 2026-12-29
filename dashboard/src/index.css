@@ -330,7 +330,6 @@ kbd {
   align-items: center;
   gap: 7px;
   margin-left: auto;
-  padding: 0 6px;
   font-size: 13px;
   color: var(--text-secondary);
   white-space: nowrap;

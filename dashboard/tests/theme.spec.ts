@@ -10,12 +10,12 @@ test("the theme follows the system until one is picked, then stays picked", asyn
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(root).toHaveAttribute("data-theme", "dark");
 
-  await page.getByRole("button", { name: "Switch to the light theme" }).click();
+  await page.goto("/settings");
+  await page.getByRole("radio", { name: "Light" }).click();
   await expect(root).toHaveAttribute("data-theme", "light");
   await page.reload();
   await expect(root).toHaveAttribute("data-theme", "light");
 
-  await page.goto("/settings");
   await page.getByRole("radio", { name: "System" }).click();
   await expect(root).toHaveAttribute("data-theme", "dark");
 });

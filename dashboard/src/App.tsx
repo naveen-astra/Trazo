@@ -9,7 +9,6 @@ import {
   IconLogs,
   IconMenu,
   IconModel,
-  IconMoon,
   IconOverview,
   IconPlay,
   IconRuns,
@@ -17,7 +16,6 @@ import {
   IconSettings,
   IconShield,
   IconSignOut,
-  IconSun,
   IconTraces,
   IconWrench,
 } from "./components/Icons";
@@ -172,7 +170,6 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const nextTheme = preferences.resolvedTheme === "dark" ? "light" : "dark";
   const liveState = !preferences.liveUpdatesEnabled
     ? "Live updates off"
     : connected === null
@@ -287,15 +284,6 @@ export default function App() {
             <span className="badge__dot" />
             <span className="live-state__text">{liveState}</span>
           </span>
-          <button
-            type="button"
-            className="button button--icon button--quiet"
-            aria-label={`Switch to the ${nextTheme} theme`}
-            title={`Switch to the ${nextTheme} theme`}
-            onClick={() => preferences.setTheme(nextTheme)}
-          >
-            {nextTheme === "light" ? <IconSun size={17} /> : <IconMoon size={17} />}
-          </button>
         </header>
         <Outlet />
       </div>
