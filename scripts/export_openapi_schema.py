@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Export the control plane's OpenAPI schema to a static JSON file, for
-dashboard type generation (`make gen-api-types`, TRZ-P2-07,
-CODING_STANDARDS.md §2: "hand-written API types are a bug").
+dashboard type generation (`make gen-api-types`).
 
 No live server needed — FastAPI builds this from route/model
 introspection alone. Run via the control-plane package's own venv:

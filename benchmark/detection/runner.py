@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Offline detector scorer (TRZ-P5-05, AI_DEBUGGER.md §3): feeds the
-labeled failure corpus (TRZ-P5-02, ``benchmark/corpus/failure_index.json``)
-through the *same* detector code the live ``DetectorWorker`` runs online,
-scoring against the chaos harness's ground truth
-(``tags.injected_failure = {class, start_call_index}``).
+"""Offline detector scorer: feeds the labeled failure corpus
+(``benchmark/corpus/failure_index.json``) through the *same* detector code the
+live ``DetectorWorker`` runs online, scoring against the chaos harness's ground
+truth (``tags.injected_failure = {class, start_call_index}``).
 
     uv run --project sdk python benchmark/detection/runner.py \\
         [--index-path benchmark/corpus/failure_index.json] \\
@@ -16,17 +15,16 @@ deps, pydantic + stdlib, both of which ``sdk``'s env already carries) —
 test (``uv run --project sdk pytest benchmark/ -q``, ci.yml), so this
 matches that rather than needing its own dedicated CI step.
 
-One command regenerates RESEARCH.md's RQ2 table. No bus, no worker: each
-run's cached replay bundle (built by ``generate_failure_corpus.py``, the
-same ``spool_to_bundle.py`` trick ``benchmark/fidelity`` uses) is replayed
+One command regenerates the RQ2 table. No bus, no worker: each run's cached
+replay bundle (built by ``generate_failure_corpus.py``, the same
+``spool_to_bundle.py`` trick ``benchmark/fidelity`` uses) is replayed
 in-process through a fresh ``RunWindow`` + ``LoopDetector``/
 ``BudgetDetector``/``ThrashDetector`` — exactly the objects
-``DetectorWorker._handle_event`` dispatches to online, so tuning a
-threshold here and PR'ing the new default is the whole workflow
-(AI_DEBUGGER.md §3: "same code online and offline is the point").
+``DetectorWorker._handle_event`` dispatches to online, so tuning a threshold
+here and PR'ing the new default is the whole workflow.
 
-Drift has no rule detector (AI_DEBUGGER.md §5's stretch classifier,
-TRZ-P5-07) so it is reported as corpus size only, plus a spurious-fire
+Drift has no rule detector (an optional model-based judge covers it, see
+``drift_runner.py``) so it is reported as corpus size only, plus a spurious-fire
 note — it is never scored against a rule detector that was never meant
 to catch it.
 """
@@ -332,7 +330,7 @@ def render_report(
     overall_metrics: list[OverallMetrics] | None = None,
 ) -> str:
     lines = [
-        "# RQ2 — Detector precision/recall (TRZ-P5-05)",
+        "# RQ2 — Detector precision/recall",
         "",
         "Regenerate with `uv run --project sdk python benchmark/detection/runner.py`.",
         "",
@@ -353,8 +351,7 @@ def render_report(
     lines.append(
         f"Clean corpus: {clean_corpus_size} runs. Drift corpus: "
         f"{drift_corpus_size} runs — no rule detector targets drift "
-        "(AI_DEBUGGER.md §5's stretch classifier, TRZ-P5-07); reported "
-        "as corpus size only."
+        "(an optional model-based judge does); reported as corpus size only."
     )
     lines.append("")
     lines.append(
@@ -374,8 +371,7 @@ def render_report(
             "RandomFlaggerAdapter has no notion of loop/budget/thrash "
             'classes -- only "did this tool flag anything in this run" '
             "-- so it's compared against Trazo's own detectors at that "
-            "same binary level, not per-class, to anchor the scale "
-            "(RESEARCH.md RQ3)."
+            "same binary level, not per-class, to anchor the scale."
         )
         lines.append("")
         lines.append(

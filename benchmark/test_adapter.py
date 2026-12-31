@@ -1,4 +1,4 @@
-"""Unit tests for the TrazoBench adapter interfaces (TRZ-P7-01)."""
+"""Unit tests for the TrazoBench adapter interfaces."""
 
 from __future__ import annotations
 

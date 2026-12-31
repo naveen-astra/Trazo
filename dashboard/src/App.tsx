@@ -193,7 +193,7 @@ export default function App() {
           <BrandMark /> Trazo
         </Link>
 
-        {/* Not a workspace switcher: Trazo has no tenancy (ADR-009). It
+        {/* Not a workspace switcher: Trazo has no tenancy. It
             filters the calls that take a project; the catalogue pages
             (Traces, Agents, Tools, Models) always cover every project. */}
         <div className="sidebar__project">

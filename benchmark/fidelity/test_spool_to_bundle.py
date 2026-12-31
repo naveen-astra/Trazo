@@ -1,4 +1,4 @@
-"""Unit tests for the spool-to-bundle converter (TRZ-P4-08)."""
+"""Unit tests for the spool-to-bundle converter."""
 
 from __future__ import annotations
 

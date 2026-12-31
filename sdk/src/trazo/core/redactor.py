@@ -1,10 +1,10 @@
-"""Key-pattern redaction before events leave the process (TRZ-P2-03).
+"""Key-pattern redaction before events leave the process.
 
-Config: ``TRAZO_REDACT_KEYS`` (ARCHITECTURE.md §6) — extra comma-separated
-key substrings to redact, on top of a sane default set. Case-insensitive
-substring match on dict keys, applied recursively to every payload before
-it reaches the buffer/shipper — redaction happens in-process, never on
-the server (a key that shouldn't leave the host must never be sent at all).
+Config: ``TRAZO_REDACT_KEYS`` — extra comma-separated key substrings to redact,
+on top of a sane default set. Case-insensitive substring match on dict keys,
+applied recursively to every payload before it reaches the buffer/shipper —
+redaction happens in-process, never on the server (a key that shouldn't leave
+the host must never be sent at all).
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ _DEFAULT_REDACT_KEYS = (
     "authorization",
     # Specific credential-shaped names, not the bare substring "token" —
     # that collided with legitimate fields like llm.call's tokens_in/
-    # tokens_out (EVENTS.md §2.3), redacting real usage metrics.
+    # tokens_out, redacting real usage metrics.
     "auth_token",
     "access_token",
     "refresh_token",

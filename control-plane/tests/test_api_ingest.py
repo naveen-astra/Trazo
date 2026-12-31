@@ -1,4 +1,4 @@
-"""Integration tests for the ingest API (API_SPEC.md "Ingest").
+"""Integration tests for the ingest API.
 
 The event bus is swapped for InMemoryEventBus via a FastAPI dependency
 override so these run without live Redis — the bus's own Redis Streams

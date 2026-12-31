@@ -1,5 +1,4 @@
-# Trazo developer entry points (DEVELOPMENT_GUIDE §2–3).
-# Requires: docker compose v2, uv, node 20 + npm.
+# Trazo developer entry points. Requires: docker compose v2, uv, node 20 + npm.
 
 COMPOSE := docker compose --project-name trazo --env-file deploy/.env -f deploy/docker-compose.yml
 PROD_COMPOSE := docker compose --env-file deploy/.env.production -f deploy/docker-compose.prod.yml
@@ -33,8 +32,8 @@ test:
 
 test-int:
 	# Same suite as 'test': the integration tests self-skip without live
-	# Postgres/Redis and execute for real once 'make up' has provided them
-	# (DEVELOPMENT_GUIDE.md §4). Run `make up` first.
+	# Postgres/Redis and execute for real once 'make up' has provided them.
+	# Run `make up` first.
 	cd sdk && uv run pytest
 	cd control-plane && uv run pytest
 
@@ -53,13 +52,9 @@ smoke:
 	bash scripts/smoke/phase$(PHASE).sh
 
 demo:
-	# MASTER_PLAN.md §4.3 / DEMO_RUNBOOK.md step 1-2: bring up the stack (if
-	# not already) and trace one real run into it -- AGENT=research-assistant
-	# (default, LangGraph) or AGENT=content-pipeline (CrewAI). Open the
-	# dashboard at http://localhost:5173 before running this, so the run's
-	# live arrival is visible -- the rest of the six-step demo (chaos
-	# injection, policy enforcement, replay, fidelity harness) is
-	# DEMO_RUNBOOK.md's job, not this one command's.
+	# Start the stack and trace one run: AGENT=research-assistant (default,
+	# LangGraph) or AGENT=content-pipeline (CrewAI). Open the dashboard at
+	# http://localhost:5173 first to watch it arrive.
 	$(COMPOSE) up -d --build
 	case "$(AGENT)" in \
 		research-assistant) EXTRA=langgraph ;; \
@@ -70,20 +65,11 @@ demo:
 		python demos/$(AGENT)/run.py --endpoint http://localhost:8420
 
 benchmark:
-	# TRZ-P7-01/checkpoint (scripts/smoke/phase7.sh): regenerates RESEARCH.md's
-	# RQ1 (fidelity) and RQ2/RQ3 (detection) tables from the committed corpus
-	# manifests -- offline, no compose stack needed (each script replays
-	# cached bundles in-process). Both scripts' own docstrings document the
-	# exact invocation this wires; see benchmark/README.md for what the
-	# numbers mean.
+	# Offline; see benchmark/README.md for what the numbers mean.
 	uv run --project sdk python benchmark/detection/runner.py
 	uv run --project sdk python benchmark/fidelity/run_harness.py
 
 gen-api-types:
-	# CODING_STANDARDS.md §2: "hand-written API types are a bug" -- this is
-	# the one command that actually makes that true, wiring the two steps
-	# scripts/export_openapi_schema.py's own docstring already assumed
-	# existed under this name.
 	cd control-plane && uv run python ../scripts/export_openapi_schema.py
 	cd dashboard && npm run gen-api-types
 

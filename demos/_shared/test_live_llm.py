@@ -1,6 +1,6 @@
-"""Unit tests for live_llm.complete()'s request/response contract
-(TRZ-P3-04) — a fake transport, not a real call: no LLM API key is
-available in this environment (see live_llm.py's module docstring)."""
+"""Unit tests for live_llm.complete()'s request/response contract — a fake
+transport, not a real call: no LLM API key is available in this environment
+(see live_llm.py's module docstring)."""
 
 from __future__ import annotations
 

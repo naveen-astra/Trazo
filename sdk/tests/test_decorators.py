@@ -1,8 +1,8 @@
-"""Unit tests for @trace_tool / @trace_llm (TRZ-P2-05).
+"""Unit tests for @trace_tool / @trace_llm.
 
-DoD: "used in one test agent" — ``test_custom_agent__traces_full_run``
-builds a small hand-rolled agent (no framework adapter) using both
-decorators and asserts the full recorded event sequence.
+``test_custom_agent__traces_full_run`` builds a small hand-rolled agent (no
+framework adapter) using both decorators and asserts the full recorded event
+sequence.
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ def test_trace_tool__records_a_tool_call_and_returns_the_real_value() -> None:
 
 
 def test_trace_tool__deny_decision_blocks_the_call_in_enforce_mode() -> None:
-    """The exact gap a live demo run surfaced: @trace_tool -- SDK.md §1's
+    """The exact gap a live demo run surfaced: @trace_tool -- the
     "escape hatch for custom agents" -- never called PolicyHook.check()
     at all, so a governed action executed through it bypassed policy
     enforcement entirely regardless of mode. Confirmed live before this
@@ -275,10 +275,9 @@ def test_trace_memory_write__defaults_key_or_ns_when_absent() -> None:
 
 
 def test_trace_memory_write__replay_mode_returns_none_without_calling_fn() -> None:
-    """memory.write's recorded payload has no return-value field to
-    reconstruct (EVENTS.md §2.3) — REPLAY mode must return None, matching
-    every real write function's actual return value, and must not call
-    fn at all (TRZ-P4-02)."""
+    """memory.write's recorded payload has no return-value field to reconstruct
+    — REPLAY mode must return None, matching every real write function's actual
+    return value, and must not call fn at all."""
     _, record_shipper = _install_recorder()
     live_call_count = 0
 
@@ -325,7 +324,7 @@ def test_trace_memory_write__replay_mode_returns_none_without_calling_fn() -> No
 
 def test_custom_agent__traces_full_run() -> None:
     """A hand-rolled 'agent' with no framework adapter — the escape hatch
-    this task exists for."""
+    these decorators exist for."""
     _, shipper = _install_recorder()
 
     @trace_llm(provider="openai", model="gpt-4o-mini")
@@ -368,11 +367,10 @@ def _as_recorded_event(envelope: dict[str, Any]) -> RecordedEvent:
 
 
 def test_custom_agent__record_then_replay_round_trip_makes_zero_live_calls() -> None:
-    """TRZ-P4-02's DoD: record->replay of a scripted toy run has zero
-    divergence and zero live calls (network guard). ``@trace_llm``/
-    ``@trace_tool`` are the escape hatch this task's own toy agent uses —
-    this proves boundary() substitution actually works through them, not
-    just through Recorder.boundary() called directly."""
+    """Record->replay of a scripted toy run has zero divergence and zero live
+    calls (network guard). ``@trace_llm``/ ``@trace_tool`` are the escape hatch
+    this toy agent uses — this proves boundary() substitution actually works
+    through them, not just through Recorder.boundary() called directly."""
     _, record_shipper = _install_recorder()
 
     live_call_count = 0

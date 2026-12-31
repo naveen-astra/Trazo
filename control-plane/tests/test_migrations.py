@@ -1,10 +1,9 @@
 """Integration test for the Alembic migration path against a live Postgres.
 
-Skipped automatically when Postgres isn't reachable (DEVELOPMENT_GUIDE.md:
-these need `make up`). Proves TRZ-P1-04's "migration idempotent" DoD via a
-real upgrade -> downgrade -> upgrade cycle, not just offline SQL generation
-(`alembic upgrade head --sql`, which only proves the script runs, not that
-Postgres accepts it).
+Skipped automatically when Postgres isn't reachable (`make up` starts one).
+Proves the migrations are idempotent via a real upgrade -> downgrade -> upgrade
+cycle, not just offline SQL generation (`alembic upgrade head --sql`, which
+only proves the script runs, not that Postgres accepts it).
 """
 
 from __future__ import annotations

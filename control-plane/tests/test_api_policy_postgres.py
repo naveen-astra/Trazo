@@ -1,4 +1,4 @@
-"""The policy endpoint against a live, migrated Postgres (ADR-006).
+"""The policy endpoint against a live, migrated Postgres.
 
 test_api_policy.py already covers this endpoint's behaviour against
 InMemoryTraceStore. That fake has no foreign key, so it cannot reproduce
@@ -111,7 +111,7 @@ def test_evaluate__records_a_decision_for_a_run_whose_run_started_has_not_landed
     assert response.json()["decision"] == "deny"
 
     # And the decision is actually durable, which is the whole point of
-    # recording it before responding (ADR-006).
+    # recording it before responding.
     events = client.get(f"/v1/runs/{unseen_run_id}/events").json()["events"]
     assert [e["kind"] for e in events] == ["policy.decision"]
     assert events[0]["payload"]["policy_id"] == "cost_cap"

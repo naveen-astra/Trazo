@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Phase 2 integration checkpoint (TASKS/PHASE_2.md): run the toy LangGraph
-# agent (sdk/tests/agents/research_assistant.py) instrumented against a
-# live control plane, confirm the full run/step/llm/tool event sequence
-# (with fingerprints + state hashes) lands in the store, and confirm the
-# live firehose (TRZ-P2-06) delivered the same events while the run was in
-# flight — not just after the fact.
+# Smoke test, SDK and live stream: run the toy LangGraph agent
+# (sdk/tests/agents/research_assistant.py) instrumented against a live control
+# plane, confirm the full run/step/llm/tool event sequence (with fingerprints +
+# state hashes) lands in the store, and confirm the live firehose delivered the
+# same events while the run was in flight — not just after the fact.
 #
 # The dashboard's own "timeline renders" checkpoint line is covered
 # separately by dashboard/tests/timeline.spec.ts (Playwright, run via

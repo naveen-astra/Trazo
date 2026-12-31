@@ -1,4 +1,4 @@
-"""Unit tests for trazo.core.spool.DiskSpool (TRZ-P2-03)."""
+"""Unit tests for trazo.core.spool.DiskSpool."""
 
 from __future__ import annotations
 

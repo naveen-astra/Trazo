@@ -1,9 +1,8 @@
 """FastAPI application factory.
 
-Serves the three ops endpoints required by ARCHITECTURE section 8:
-``/healthz`` (liveness), ``/readyz`` (readiness — checks Postgres + Redis),
-and ``/metrics`` (Prometheus); mounts the API routers (API_SPEC.md) and the
-structlog request_id / metrics baseline (TRZ-P1-08).
+Serves the three ops endpoints: ``/healthz`` (liveness), ``/readyz`` (readiness
+— checks Postgres + Redis), and ``/metrics`` (Prometheus); mounts the API
+routers and the structlog request_id / metrics baseline.
 """
 
 import asyncio
@@ -153,11 +152,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Outermost (added last -- Starlette wraps in reverse order of
     # add_middleware calls), so a browser's OPTIONS preflight gets a CORS
     # response before reaching anything else. No CORS middleware at all
-    # was the actual bug behind the dashboard's live-browser verification
-    # never having been done against the real compose stack (ROADMAP.md's
-    # own P2 footnote: only a stdlib mock control plane, same-origin,
-    # never hit this) -- confirmed directly: a real preflight against this
-    # app returned 405, not a CORS response, before this fix.
+    # means a preflight gets a 405 instead of a CORS response.
     cors_origins = (
         settings.cors_origins.split(",") if settings.cors_origins != "*" else ["*"]
     )
@@ -203,13 +198,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             response.status_code = 503
         return {"status": "ready" if ready else "not_ready", "checks": checks}
 
-    # A route, not app.mount("/metrics", ...): mounting makes Starlette
-    # answer the documented path (API_SPEC.md §"GET /metrics") with a 307
-    # to the trailing-slash form, so the endpoint the docs name serves no
-    # body of its own. Prometheus follows redirects, which is why this
-    # went unnoticed — but any client that doesn't gets nothing, as
-    # scripts/smoke/phase1.sh's plain `curl -fsS /metrics` did.
-    # FastAPI's own redirect_slashes still points /metrics/ back here, so
+    # A route, not app.mount("/metrics", ...): mounting makes Starlette answer
+    # the documented path with a 307 to the trailing-slash form, so the
+    # endpoint the docs name serves no body of its own. Prometheus follows
+    # redirects, which is why this went unnoticed — but any client that doesn't
+    # gets nothing, as scripts/smoke/phase1.sh's plain `curl -fsS /metrics`
+    # did. FastAPI's own redirect_slashes still points /metrics/ back here, so
     # anything already scraping the trailing-slash form keeps working.
     @app.get("/metrics", include_in_schema=False)
     async def metrics() -> Response:

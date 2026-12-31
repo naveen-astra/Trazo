@@ -1,4 +1,4 @@
-"""Unit tests for the failure-corpus generator (TRZ-P5-02)."""
+"""Unit tests for the failure-corpus generator."""
 
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
-"""RFC 9457 problem-details errors, the control plane's one error shape
-(API_SPEC.md, ARCHITECTURE.md §7): ``{type, title, status, detail}`` on
-every 4xx/5xx, including FastAPI's own validation and HTTP errors.
+"""RFC 9457 problem-details errors, the control plane's one error shape:
+``{type, title, status, detail}`` on every 4xx/5xx, including FastAPI's own
+validation and HTTP errors.
 """
 
 from __future__ import annotations

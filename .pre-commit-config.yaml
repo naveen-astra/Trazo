@@ -1,5 +1,5 @@
 # Runs on changed files only (pre-commit install). CI runs the same tools
-# repo-wide; hooks here are the fast local subset per DEVELOPMENT_GUIDE §3.
+# repo-wide; hooks here are the fast local subset.
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0

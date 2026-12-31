@@ -1,8 +1,8 @@
-"""Integration test for the LangGraph adapter (TRZ-P2-04).
+"""Integration test for the LangGraph adapter.
 
-DoD: boundary-coverage audit — every LLM/tool call the toy agent makes
-must be intercepted (proxy-counted here via the fake LLM/tool's own call
-counters, compared against the events actually recorded).
+Boundary-coverage audit — every LLM/tool call the toy agent makes must be
+intercepted (proxy-counted here via the fake LLM/tool's own call counters,
+compared against the events actually recorded).
 """
 
 from __future__ import annotations
@@ -120,7 +120,7 @@ def test_instrument__traces_full_toy_agent_run_with_boundary_coverage() -> None:
 
 
 def test_instrument__last_run_id_matches_every_emitted_events_run_id() -> None:
-    """TRZ-P3-05 needs a public way to learn which run_id a completed
+    """Callers need a public way to learn which run_id a completed
     ``.invoke()`` call used (to archive it to the demo corpus index) —
     ``run_scope``'s run_id is otherwise only readable *during* the call,
     via a contextvar that resets the moment ``.invoke()`` returns."""
@@ -137,9 +137,8 @@ def test_instrument__last_run_id_matches_every_emitted_events_run_id() -> None:
 
 
 def test_instrument__tags_are_recorded_on_run_started() -> None:
-    """TRZ-P5-01: the chaos harness tags ground truth
-    (``injected_failure``) on the run — instrument() must pass it
-    through to run.started's payload verbatim."""
+    """The chaos harness tags ground truth (``injected_failure``) on the run —
+    instrument() must pass it through to run.started's payload verbatim."""
     context_init(project="toy-agent-test")
     shipper = _FakeShipper()
     recorder = Recorder(shipper=shipper)
@@ -170,14 +169,13 @@ def test_instrument__tags_default_to_empty_dict() -> None:
 def test_instrument__totals_count_escape_hatch_calls_not_just_langchain_callbacks() -> (
     None
 ):
-    """Real bug found running the research-assistant demo for real
-    (TRZ-P5-01): its nodes call @trace_llm/@trace_tool-wrapped functions
-    directly — Recorder.boundary(), never a genuine LangChain
-    on_llm_start/on_tool_start callback — so run.finished.totals'
-    llm_calls/tool_calls/tokens were silently always zero for exactly
-    this style of node. Totals must come from every boundary call
-    Recorder actually shipped, not just ones a real LangChain object's
-    callbacks happened to fire for."""
+    """Real bug found running the research-assistant demo for real: its nodes
+    call @trace_llm/@trace_tool-wrapped functions directly —
+    Recorder.boundary(), never a genuine LangChain on_llm_start/on_tool_start
+    callback — so run.finished.totals' llm_calls/tool_calls/tokens were
+    silently always zero for exactly this style of node. Totals must come from
+    every boundary call Recorder actually shipped, not just ones a real
+    LangChain object's callbacks happened to fire for."""
     from trazo.core.runtime import _install_recorder_for_tests
 
     context_init(project="toy-agent-test")
@@ -222,7 +220,7 @@ def test_instrument__totals_count_escape_hatch_calls_not_just_langchain_callback
 
 def test_instrument__totals_events_counts_kinds_outside_the_llm_tool_step_set() -> None:
     """Real bug found running the research-assistant demo against a live
-    control plane (TRZ-P5-01): ``run.finished.totals.events`` was derived
+    control plane: ``run.finished.totals.events`` was derived
     arithmetically as ``2 + step_count + llm_calls + tool_calls``, so
     ``memory.read``/``memory.write`` were never counted — a run the store
     held 55 events for reported 49 in its own rollup, and the dashboard
@@ -314,10 +312,10 @@ def _deny_policy_hook() -> PolicyHook:
 
 
 def test_instrument__policy_denied_tool_call_never_actually_executes() -> None:
-    """TRZ-P6-04's DoD: "Blocked call provably never executes" — a real
-    side-effect sentinel (the toy tool's own call counter, independent of
-    anything the recorder observes) proves the tool's body genuinely
-    never ran, not just that an event wasn't recorded for it."""
+    """A blocked call never executes: a real side-effect sentinel (the toy
+    tool's own call counter, independent of anything the recorder observes)
+    proves the tool's body genuinely never ran, not just that an event wasn't
+    recorded for it."""
     context_init(project="toy-agent-test")
     shipper = _FakeShipper()
     recorder = Recorder(shipper=shipper)

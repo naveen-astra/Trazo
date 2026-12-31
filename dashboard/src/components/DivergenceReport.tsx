@@ -28,8 +28,8 @@ export interface DivergenceReportData {
 
 const percent = (fraction: number) => `${(fraction * 100).toFixed(1)}%`;
 
-/** TRZ-P6-07 DoD: "renders a divergence report fixture" -- the fidelity
- * headline (REPLAY_ENGINE.md §5) plus every divergence's expected-vs-live
+/** The fidelity
+ * headline plus every divergence's expected-vs-live
  * fingerprint, the exact thing a reader debugging a broken replay needs. */
 export default function DivergenceReport({ report }: { report: DivergenceReportData }) {
   const overhead = report.replay_overhead;

@@ -1,10 +1,9 @@
 """Query API: GET /v1/runs, /v1/runs/{run_id}, /v1/runs/{run_id}/events,
 /v1/runs/{run_id}/replay-bundle, /v1/blobs/{sha256}.
 
-Unauthenticated by design — "query/dashboard bind to localhost by
-default" (ADR-009); only ingest and policy endpoints require the bearer
-key (API_SPEC.md). Pagination is keyset-based (api/cursors.py): stable
-under concurrent inserts, unlike OFFSET.
+Unauthenticated by design — "query/dashboard bind to localhost by default";
+only ingest and policy endpoints require the bearer key. Pagination is
+keyset-based (api/cursors.py): stable under concurrent inserts, unlike OFFSET.
 """
 
 from __future__ import annotations
@@ -157,10 +156,10 @@ class StatsOut(BaseModel):
     recent_detections: list[DetectionOut]
     recent_policy_decisions: list[PolicyDecisionOut]
     # Unit-economics/quality framing the Overview leads with — every field
-    # below is a ratio or percentile over numbers this handler already has
-    # in memory, never a second authoritative source of truth for the same
-    # count (ARCHITECTURE.md §2.3: the dashboard stays a pure API consumer,
-    # so this handler does the arithmetic once instead of every client).
+    # below is a ratio or percentile over numbers this handler already has in
+    # memory, never a second authoritative source of truth for the same count
+    # (the dashboard stays a pure API consumer, so this handler does the
+    # arithmetic once instead of every client).
     success_rate_pct: float | None
     avg_cost_per_run_usd: float | None
     duration_p50_ms: float | None
@@ -437,10 +436,10 @@ async def list_events(
 async def list_detections(
     run_id: str, store: Annotated[TraceStore, Depends(get_trace_store)]
 ) -> DetectionsPage:
-    """Most-recently-raised first (TRZ-P5-06) — small enough per run
-    (rule-detector fires, not every event) that this skips the query
-    API's cursor pagination entirely, matching the replay-bundle
-    endpoint's "small enough to just return it all" reasoning below."""
+    """Most-recently-raised first — small enough per run (rule-detector fires,
+    not every event) that this skips the query API's cursor pagination
+    entirely, matching the replay-bundle endpoint's "small enough to just
+    return it all" reasoning below."""
     run = await store.get_run(run_id)
     if run is None:
         raise ProblemDetailsError(
@@ -454,9 +453,9 @@ async def list_detections(
 async def list_policy_decisions(
     run_id: str, store: Annotated[TraceStore, Depends(get_trace_store)]
 ) -> PolicyDecisionsPage:
-    """Most-recently-decided first (TRZ-P6-05) — same "small enough to
-    just return it all" reasoning as ``list_detections`` above: policy
-    decisions accrue only on governed actions, not every event."""
+    """Most-recently-decided first — same "small enough to just return it all"
+    reasoning as ``list_detections`` above: policy decisions accrue only on
+    governed actions, not every event."""
     run = await store.get_run(run_id)
     if run is None:
         raise ProblemDetailsError(
@@ -522,21 +521,18 @@ async def get_replay_report(
     return _replay_report_out(report)
 
 
-# The dashboard's Overview is a pure API consumer (ARCHITECTURE.md §2.3:
-# "anything the dashboard computes that matters -- e.g. cost rollups --
-# must come from the API instead"), so every number it shows is computed
+# The dashboard's Overview is a pure API consumer, so every number it shows is computed
 # here, in one round trip, rather than by fetching runs and summing them
 # client-side.
 #
-# Deliberately a bounded scan over the most recent N runs rather than a
-# GROUP BY over the whole table: at MVP corpus scale (ADR-003's "a few
-# million rows" ceiling) this is a single indexed read of already-
-# maintained `runs.totals` rollups, and it keeps the aggregate identical
-# across both TraceStore implementations instead of hand-writing
-# dialect-specific aggregate SQL twice. `window_runs` reports how many
-# runs actually backed the response, so a caller can tell "0 failures"
-# from "0 failures in the last 500 runs". Revisit with a real GROUP BY
-# (or a rollup table) when a measured page load says to -- philosophy #7.
+# Deliberately a bounded scan over the most recent N runs rather than a GROUP
+# BY over the whole table: at up to a few million rows this is a single indexed
+# read of already- maintained `runs.totals` rollups, and it keeps the aggregate
+# identical across both TraceStore implementations instead of hand-writing
+# dialect-specific aggregate SQL twice. `window_runs` reports how many runs
+# actually backed the response, so a caller can tell "0 failures" from "0
+# failures in the last 500 runs". Revisit with a real GROUP BY (or a rollup
+# table) when a measured page load says to.
 _STATS_WINDOW_RUNS = 500
 _STATS_RECENT_DETECTIONS = 8
 _STATS_POLICY_WINDOW = 500
@@ -998,10 +994,9 @@ _BUNDLE_PAGE_SIZE = 1000
 
 async def _all_events(store: TraceStore, run_id: str) -> list[EventRow]:
     """Every event for one run, in seq order, ignoring the query API's own
-    page-size cap (that cap is a client-pagination concern; a replay
-    bundle is a single complete document — REPLAY_ENGINE.md §7). Pages
-    internally so this works the same against Postgres (fetch-limited)
-    and the in-memory fake."""
+    page-size cap (that cap is a client-pagination concern; a replay bundle is
+    a single complete document). Pages internally so this works the same
+    against Postgres (fetch-limited) and the in-memory fake."""
     events: list[EventRow] = []
     position: tuple[int, int] | None = None
     while True:
@@ -1034,12 +1029,11 @@ def _bundle_etag(run_id: str, events: list[EventRow]) -> str:
 async def get_replay_bundle(
     run_id: str, store: Annotated[TraceStore, Depends(get_trace_store)]
 ) -> Response:
-    """NDJSON: line 1 a manifest (run metadata, event count, deduplicated
-    blob manifest), then one line per event in seq order — everything a
-    replay session (SDK.md's ``trazo.replay``) needs, in one document
-    (REPLAY_ENGINE.md §7). Immutable/cacheable forever *once a run is no
-    longer ``running``*: a still-running run's bundle would otherwise be
-    cached as if complete, which it isn't yet.
+    """NDJSON: line 1 a manifest (run metadata, event count, deduplicated blob
+    manifest), then one line per event in seq order — everything a replay
+    session (``trazo.replay``) needs, in one document. Immutable/cacheable
+    forever *once a run is no longer ``running``*: a still-running run's bundle
+    would otherwise be cached as if complete, which it isn't yet.
     """
     run = await store.get_run(run_id)
     if run is None:
@@ -1086,12 +1080,11 @@ async def get_replay_bundle(
 async def get_blob(
     sha256: str, blob_store: Annotated[BlobStore, Depends(get_blob_store)]
 ) -> Response:
-    """Immutable, cacheable (API_SPEC.md "Live"/"Query"). Every blob this
-    control plane writes is JSON (store_worker.py's offload path always
-    encodes offloaded fields as JSON before calling BlobStore.put) — the
-    filesystem store doesn't track per-blob content_type, so this is a
-    fixed value, not a lookup, until the blobs projection table (DATABASE.md
-    §2) is actually populated by something.
+    """Immutable, cacheable. Every blob this control plane writes is JSON
+    (store_worker.py's offload path always encodes offloaded fields as JSON
+    before calling BlobStore.put) — the filesystem store doesn't track per-blob
+    content_type, so this is a fixed value, not a lookup, until the blobs
+    projection table is actually populated by something.
     """
     try:
         data = await blob_store.get(sha256)

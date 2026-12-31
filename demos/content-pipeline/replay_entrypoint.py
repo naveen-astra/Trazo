@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay entrypoint for content-pipeline (TRZ-P4-07's fidelity harness).
+"""Replay entrypoint for content-pipeline, used by the fidelity harness.
 Run in its own process — never imported alongside research-assistant's
 same-named ``llm`` module in one interpreter, which would collide in
 ``sys.modules``.

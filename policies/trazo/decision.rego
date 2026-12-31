@@ -2,30 +2,27 @@ package trazo.decision
 
 import rego.v1
 
-# Entrypoint the control plane queries: `POST /v1/data/trazo/decision`
-# (API_SPEC.md "Policy", ADR-006). `opa run --server /policies`
-# (deploy/docker-compose.yml) loads every .rego file under policies/
-# regardless of its path — only the `package` declaration matters for
-# routing — and this file's rules are exactly what that response body
-# is: `{"decision": ..., "policy_id": ..., "reasons": [...]}`, echoed by
-# the control plane verbatim (it adds `eval_ms` itself, timed around the
-# HTTP call).
+# Entrypoint the control plane queries: `POST /v1/data/trazo/decision`. `opa
+# run --server /policies` (deploy/docker-compose.yml) loads every .rego file
+# under policies/ regardless of its path — only the `package` declaration
+# matters for routing — and this file's rules are exactly what that response
+# body is: `{"decision": ..., "policy_id": ..., "reasons": [...]}`, echoed by
+# the control plane verbatim (it adds `eval_ms` itself, timed around the HTTP
+# call).
 #
-# Starter policies (cost_cap.rego, tool_blocklist.rego,
-# active_detection.rego, TRZ-P6-02) each contribute to `deny`/`escalate`
-# — sets of `{"policy_id", "reason"}` objects — rather than defining
-# `decision` themselves: a second file also assigning `decision` would
-# conflict the moment both bodies matched the same input. Combining
-# through a set means adding a new policy can never create that
-# conflict, only add another element.
+# Starter policies (cost_cap.rego, tool_blocklist.rego, active_detection.rego)
+# each contribute to `deny`/`escalate` — sets of `{"policy_id", "reason"}`
+# objects — rather than defining `decision` themselves: a second file also
+# assigning `decision` would conflict the moment both bodies matched the same
+# input. Combining through a set means adding a new policy can never create
+# that conflict, only add another element.
 
-# None of the three starter policies (TRZ-P6-02) escalate rather than
-# deny outright, so nothing else in this bundle currently contributes to
-# `escalate` -- declared here as an always-empty placeholder so
-# `count(escalate)`/`with escalate as ...` compile regardless of which
-# policy files are loaded, and so a future policy (e.g. a "maybe" verdict
-# from TRZ-P5-07's drift classifier) has an existing rule to extend via
-# its own `escalate contains {...} if {...}` in another file.
+# None of the three starter policies escalate rather than deny outright, so
+# nothing else in this bundle currently contributes to `escalate` -- declared
+# here as an always-empty placeholder so `count(escalate)`/`with escalate as
+# ...` compile regardless of which policy files are loaded, and so a future
+# policy (e.g. a "maybe" verdict from the drift judge) has an existing rule to
+# extend via its own `escalate contains {...} if {...}` in another file.
 escalate contains reason if {
 	false
 	reason := ""

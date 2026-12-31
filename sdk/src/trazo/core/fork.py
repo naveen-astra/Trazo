@@ -1,5 +1,5 @@
 """Replay forking: change one recorded result and see what the agent does
-next (REPLAY_ENGINE.md §8).
+next.
 
 A fork is a replay up to one recorded call. That call returns a result the
 caller chose, or fails with an error they chose, and from there on the run is

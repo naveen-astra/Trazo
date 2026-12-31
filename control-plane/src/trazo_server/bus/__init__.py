@@ -1,7 +1,7 @@
 """EventBus port (protocol.py) and its two implementations.
 
-RedisStreamsBus is the MVP production implementation (ADR-002);
-InMemoryEventBus is a same-Protocol fake for unit tests.
+RedisStreamsBus is the production implementation; InMemoryEventBus is a
+same-Protocol fake for unit tests.
 """
 
 from trazo_server.bus.memory import InMemoryEventBus

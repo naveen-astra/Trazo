@@ -1,4 +1,4 @@
-"""Unit tests for LoopDetector (TRZ-P5-04), from synthetic streams."""
+"""Unit tests for LoopDetector, from synthetic streams."""
 
 from __future__ import annotations
 

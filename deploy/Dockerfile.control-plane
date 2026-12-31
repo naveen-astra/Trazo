@@ -40,7 +40,7 @@ RUN chmod 0755 /usr/local/bin/trazo-entrypoint
 EXPOSE 8420
 
 ENTRYPOINT ["/usr/local/bin/trazo-entrypoint"]
-# Migrate then serve: TRZ-P1-04's baseline migration must be applied before
-# the control plane can persist anything (ARCHITECTURE.md: this container
-# owns the store worker too, so there's no separate migration step to run).
+# Migrate then serve: the migrations must be applied before the control plane
+# can persist anything (this container owns the store worker too, so there's no
+# separate migration step to run).
 CMD ["sh", "-c", "alembic upgrade head && exec python -m trazo_server"]

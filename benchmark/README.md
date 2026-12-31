@@ -1,6 +1,6 @@
 # TrazoBench
 
-An open benchmark for agent-observability tooling (RESEARCH.md RQ3):
+An open benchmark for agent-observability tooling:
 failure-injected multi-agent traces across two frameworks, ground truth
 labels, metric definitions, and a runner that scores **any** tool exposing
 a small adapter interface — not just Trazo's own.
@@ -10,7 +10,7 @@ a small adapter interface — not just Trazo's own.
 - **Detection corpus** (`corpus/failure_index.json`): 300 runs across two
   frameworks/demo projects (`research-assistant`/LangGraph,
   `content-pipeline`/CrewAI), 150 each — 50 clean + 25 apiece of the four
-  taxonomy classes (loop, budget, thrash, drift; AI_DEBUGGER.md §1).
+  taxonomy classes (loop, budget, thrash, drift).
   Regenerate with `benchmark/corpus/generate_failure_corpus.py`.
 - **Detection adapters** (`adapter.py`): `DetectionAdapter` Protocol
   (`detect(events) -> list[Detection]`); `TrazoDetectorAdapter` (reference,
@@ -21,9 +21,9 @@ a small adapter interface — not just Trazo's own.
   --json`'s own stable output); `SubprocessReplayAdapter` (reference,
   wraps each demo's `replay_entrypoint.py`).
 - **Fidelity corpus** (RQ1): needs the nightly corpus job's real LLM calls
-  (`TRZ-P3-05`) to accumulate runs — not available in the environment this
+  to accumulate runs — not available in the environment this
   was built in. The fidelity harness itself is verified against two
-  genuine recorded runs (RESEARCH.md RQ1's own note): 100% boundary
+  genuine recorded runs: 100% boundary
   fidelity, 100% state fidelity, zero divergences.
 
 ## Scoring your own tool
@@ -71,8 +71,8 @@ against the 300-run corpus above. Per-class precision/recall/FPR/latency
 numbers live in `detection/results.md` (regenerated, not committed —
 reproducible from the corpus, not prose). The random-flagger baseline has
 no notion of loop/budget/thrash classes, so it's compared at the binary
-"did this tool flag anything in this run" level instead, which is what
-RESEARCH.md RQ3 means by "anchor the scale":
+"did this tool flag anything in this run" level instead, to
+anchor the scale:
 
 | Adapter | Corpus (faulty) | Precision | Recall | FPR (clean) |
 |---|---|---|---|---|
@@ -115,5 +115,6 @@ model.
 
 ## Threats to validity
 
-See RESEARCH.md's own "Threats to validity" section — tracked once,
-covering all three research questions.
+The demo agents are scripted, the detector thresholds were chosen on this same
+corpus, and the real-model runs cover one small model. Each results file states
+its own limits.

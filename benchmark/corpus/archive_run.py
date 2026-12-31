@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Append one live demo run to the corpus index (TRZ-P3-05).
+"""Append one live demo run to the corpus index.
 
     python benchmark/corpus/archive_run.py \\
         --project research-assistant --framework langgraph --run-id 01H...
 
 Appends ``{run_id, project, framework, recorded_at}`` to
-``benchmark/corpus/index.json`` (a flat JSON array, created if missing)
-and writes it back sorted by ``recorded_at`` — the nightly corpus job's
-own durable record of "N runs accumulated" (the task's DoD), independent
-of whether the events those runs emitted are still retrievable from
-whatever control plane ingested them at the time.
+``benchmark/corpus/index.json`` (a flat JSON array, created if missing) and
+writes it back sorted by ``recorded_at`` — the nightly corpus job's own durable
+record of "N runs accumulated", independent of whether the events those runs
+emitted are still retrievable from whatever control plane ingested them at the
+time.
 
 Deliberately stdlib-only: this runs in CI right after each demo's `--live`
 invocation, with no guarantee the SDK's own venv is still active.

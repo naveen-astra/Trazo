@@ -1,18 +1,11 @@
-"""Canonical JSON + per-kind fingerprint normalization (TRZ-P2-02).
+"""Canonical JSON + per-kind fingerprint normalization.
 
-**The single shared implementation for record and replay** (AGENTS.md hard
-rule: "One fingerprint implementation... Never reimplement normalization
-anywhere else"). REPLAY_ENGINE.md's replay cursor-matching depends on the
+**The single shared implementation for record and replay.** Never
+reimplement normalization anywhere else: replay's cursor matching depends on the
 live fingerprint and the recorded fingerprint being byte-identical for the
 same logical input — any drift here silently corrupts replay matching.
 
-EVENTS.md §3 gives the normalized-inputs formula for three kinds
-(``llm.call``, ``tool.call``, ``memory.read``) explicitly. Read together,
-§2.3 ("the replay-critical four": llm.call/tool.call/memory.read/
-memory.write) and §2.4 (human.checkpoint "treated as a boundary
-(fingerprinted)") imply a fifth and sixth normalization rule this module
-had to infer rather than transcribe — flagged below, and exactly the kind
-of judgment call this task's DoD calls for A+B review on:
+Two of the five kinds need a word on what counts as their input:
 
 - ``memory.write``: normalized on ``(store, key_or_ns, value)`` — the
   write's identity, analogous to memory.read's ``(store, query, k)``.
@@ -31,7 +24,7 @@ from typing import Any
 
 JsonValue = Any  # recursive structure; Any is the honest bound here
 
-# EVENTS.md §2.3-2.4: exactly these five kinds carry a fingerprint.
+# Exactly these five kinds carry a fingerprint.
 FINGERPRINTED_KINDS = frozenset(
     {"llm.call", "tool.call", "memory.read", "memory.write", "human.checkpoint"}
 )
@@ -49,8 +42,8 @@ def _normalize(value: JsonValue) -> JsonValue:
 
 
 def canonical_json(value: JsonValue) -> bytes:
-    """EVENTS.md §3 canonical JSON: sorted keys, no whitespace, NFC
-    strings, floats via repr-shortest.
+    """Canonical JSON: sorted keys, no whitespace, NFC strings, floats via
+    repr-shortest.
 
     ``json.dumps`` already renders floats via ``float.__repr__``, which has
     been the shortest round-trippable representation since Python 3.1 —
@@ -73,7 +66,7 @@ def fingerprint_bytes(value: JsonValue) -> str:
 
 
 def normalized_inputs(kind: str, payload: dict[str, Any]) -> JsonValue:
-    """Extract the kind-specific tuple that gets fingerprinted (EVENTS.md §3).
+    """Extract the kind-specific tuple that gets fingerprinted.
 
     Raises ValueError for any kind outside FINGERPRINTED_KINDS.
     """

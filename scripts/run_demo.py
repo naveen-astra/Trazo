@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One-command Trazo demo: brings the whole stack up and drives the full
-MASTER_PLAN.md 4.3 / DEMO_RUNBOOK.md six-step demo end to end, checking
-each step's outcome instead of just running commands and hoping.
+six-step demo end to end, checking each step's outcome instead of just running
+commands and hoping.
 
     python scripts/run_demo.py              # full demo, pauses between steps
     python scripts/run_demo.py --fast       # same, no pauses (CI / re-runs)

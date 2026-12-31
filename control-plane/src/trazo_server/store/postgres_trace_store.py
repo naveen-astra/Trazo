@@ -1,4 +1,4 @@
-"""PostgresTraceStore: the MVP TraceStore implementation (ADR-003)."""
+"""PostgresTraceStore: the Postgres TraceStore implementation."""
 
 from __future__ import annotations
 
@@ -55,12 +55,12 @@ class PostgresTraceStore:
     async def upsert_run(self, run: RunRow, *, authoritative: bool = False) -> None:
         # run_id/project_id/framework/started_at/tags are set once, at
         # creation; only status/finished_at/totals are legitimate rollup
-        # updates (DATABASE.md §2). A caller updating an existing run does
-        # not need to know the original tags — passing any value for the
-        # fields below on a conflict is safe because they're never applied.
-        # `authoritative` (run.started only) additionally reclaims those
-        # creation fields from whatever placeholder may have created the
-        # row first — see TraceStore.upsert_run for why that happens.
+        # updates. A caller updating an existing run does not need to know the
+        # original tags — passing any value for the fields below on a conflict
+        # is safe because they're never applied. `authoritative` (run.started
+        # only) additionally reclaims those creation fields from whatever
+        # placeholder may have created the row first — see
+        # TraceStore.upsert_run for why that happens.
         insert_stmt = pg_insert(runs).values(
             run_id=run.run_id,
             project_id=run.project_id,
@@ -393,7 +393,7 @@ class PostgresTraceStore:
                 reasons=decision.reasons,
                 decided_at=decision.decided_at,
                 # policy_decisions.eval_ms is an integer column
-                # (DATABASE.md §2) -- rounded here; PolicyDecisionRow
+                # -- rounded here; PolicyDecisionRow
                 # itself keeps the float the policy.decision event
                 # payload actually carries (eval_latency_ms).
                 eval_ms=round(decision.eval_ms),

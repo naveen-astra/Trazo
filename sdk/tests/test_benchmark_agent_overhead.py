@@ -1,4 +1,4 @@
-"""Smoke test for the real-agent overhead benchmark (TRZ-P2-09).
+"""Smoke test for the real-agent overhead benchmark.
 
 Runs the actual harness end-to-end (few iterations, near-zero simulated
 latency) to prove it executes and produces sane numbers, and exercises

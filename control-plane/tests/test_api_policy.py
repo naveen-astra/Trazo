@@ -1,4 +1,4 @@
-"""Integration tests for the policy API (API_SPEC.md "Policy", ADR-006).
+"""Integration tests for the policy API.
 
 OPA is swapped for FakeOpaClient via a FastAPI dependency override so
 these run without a live OPA sidecar — the real HTTP contract is covered

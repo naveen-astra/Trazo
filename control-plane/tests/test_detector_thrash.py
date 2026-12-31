@@ -1,9 +1,9 @@
-"""Unit tests for ThrashDetector (TRZ-P5-04), from synthetic streams.
+"""Unit tests for ThrashDetector, from synthetic streams.
 
 Ground-truth signature under test: cycling through a handful of distinct
 tool-call fingerprints without ever turning up anything new — *not*
 state-hash stagnation (see thrash.py's own docstring for why that
-literal AI_DEBUGGER.md §1 wording was dropped)."""
+signal was dropped)."""
 
 from __future__ import annotations
 

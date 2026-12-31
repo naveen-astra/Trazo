@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Runs the toy LangGraph agent (sdk/tests/agents/research_assistant.py)
-against a live control plane for the Phase 2 smoke checkpoint
-(TASKS/PHASE_2.md; scripts/smoke/phase2.sh). Prints the project id used
+against a live control plane for scripts/smoke/phase2.sh. Prints the project id used
 (a fixed, distinctive name) on stdout so the shell script can query the
 run back through the query API by `?project=`.
 

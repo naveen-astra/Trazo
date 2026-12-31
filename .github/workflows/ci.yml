@@ -1,8 +1,7 @@
-# CI (TRZ-P0-05). Path-filtered per lane so dashboard-only PRs skip Python
-# jobs (DEVELOPMENT_GUIDE §5). Contract tests run as part of the normal
-# pytest suite (test_events_contract.py, both packages); integration tests
-# run against the postgres/redis service containers below and self-skip
-# gracefully if a runner ever lacks them (TRZ-P1-02/05/09).
+# CI. Path-filtered so dashboard-only changes skip the Python jobs. Contract
+# tests run as part of the normal pytest suite (test_events_contract.py, both
+# packages); integration tests run against the postgres/redis service
+# containers below and self-skip gracefully if a runner ever lacks them.
 name: ci
 
 on:
@@ -18,7 +17,7 @@ concurrency:
 # repository default. On a pull_request event dorny/paths-filter lists the
 # changed files through the API, which needs pull-requests: read — without
 # it every PR failed the `changes` job with "Resource not accessible by
-# integration" and skipped all three lanes. The workflow had only ever run
+# integration" and skipped every other job. The workflow had only ever run
 # on pushes to main (where the filter diffs commits instead and needs no
 # API call), so the first real PR was the first time this path ran.
 permissions:
@@ -93,8 +92,6 @@ jobs:
         run: |
           git show origin/main:schema/trace-event.v1.schema.json > /tmp/schema-before.json 2>/dev/null || echo '{}' > /tmp/schema-before.json
           python scripts/check_schema_version_bump.py /tmp/schema-before.json schema/trace-event.v1.schema.json
-      - name: Debt-marker check (every marker links a real task ID)
-        run: python scripts/check_debt_comments.py
       - name: SDK — sync, typecheck, test
         working-directory: sdk
         timeout-minutes: 10
@@ -103,11 +100,11 @@ jobs:
           uv run mypy
           uv run pytest
       - name: Demos — cassette tests + fixture-mode smoke (zero API cost)
-        # No TRAZO_DEMO_API_KEY/OPENAI_API_KEY is set here on purpose:
-        # this asserts the default (non---live) path never needs one
-        # (TRZ-P3-04's DoD). --endpoint points at a closed port so each
-        # demo spools instead of failing (Shipper's documented fallback,
-        # same as a real unreachable control plane).
+        # No TRAZO_DEMO_API_KEY/OPENAI_API_KEY is set here on purpose: this
+        # asserts the default (non---live) path never needs one. --endpoint
+        # points at a closed port so each demo spools instead of failing
+        # (Shipper's documented fallback, same as a real unreachable control
+        # plane).
         working-directory: sdk
         run: |
           uv run pytest ../demos/_shared -q
@@ -120,11 +117,11 @@ jobs:
         # put on PATH, which has no pytest installed at all.
         run: uv run --project sdk pytest benchmark/ -q
       - name: Replay integration check (both demo frameworks, zero live calls)
-        # Runs each demo for real, converts its spool straight into a
-        # replay bundle (no control plane needed), replays it, and
-        # asserts zero divergence + full fidelity (TRZ-P4-08) — the
-        # thing that actually proves the replay engine works against
-        # real LangGraph/CrewAI adapters, not just Substituter unit tests.
+        # Runs each demo for real, converts its spool straight into a replay
+        # bundle (no control plane needed), replays it, and asserts zero
+        # divergence + full fidelity — the thing that actually proves the
+        # replay engine works against real LangGraph/CrewAI adapters, not just
+        # Substituter unit tests.
         run: uv run --project sdk python scripts/replay/verify_fidelity.py all
       - name: Control plane — sync, typecheck, test
         # A run against the real postgres/redis service containers above
@@ -179,8 +176,8 @@ jobs:
           npm run build
 
   pr-title:
-    # Squash-merge uses the PR title as the commit; enforce conventional
-    # commits + task-ID convention (DEVELOPMENT_GUIDE §6) at the door.
+    # Squash-merge uses the PR title as the commit, so it must follow
+    # conventional commits.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:

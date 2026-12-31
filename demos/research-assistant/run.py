@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the research-assistant demo end-to-end (TRZ-P3-02).
+"""Run the research-assistant demo end-to-end.
 
     uv run --project sdk --extra langgraph --extra demos \\
         python demos/research-assistant/run.py \\
@@ -7,7 +7,7 @@
 
 ``--live`` calls a real model instead of the deterministic fixture stub,
 and records the exchange to ``cassette.json`` for fixture mode to replay
-later (TRZ-P3-04). For zero cost, run a local model with Ollama::
+later. For zero cost, run a local model with Ollama::
 
     ollama pull qwen2.5:3b
     TRAZO_DEMO_LLM_BASE_URL=http://localhost:11434/v1 \
@@ -19,8 +19,7 @@ Or set ``TRAZO_DEMO_API_KEY``/``OPENAI_API_KEY`` to use OpenAI. CI stays
 on the zero-cost fixture path.
 
 Only the SDK's public API is used here (``trazo.init``,
-``trazo.integrations.langgraph.instrument``) — IMPLEMENTATION_PLAN.md's
-lane table scopes ``demos/`` to that surface, never ``trazo.core``.
+``trazo.integrations.langgraph.instrument``), never ``trazo.core``.
 """
 
 from __future__ import annotations

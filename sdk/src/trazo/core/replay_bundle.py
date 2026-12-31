@@ -1,7 +1,6 @@
-"""SDK-side replay bundle model (TRZ-P4-01): parses the NDJSON the
-control plane's ``GET /v1/runs/{id}/replay-bundle`` returns
-(REPLAY_ENGINE.md §7) into a structure the Substituter (TRZ-P4-02) and
-Step API (TRZ-P4-05) build on.
+"""SDK-side replay bundle model: parses the NDJSON the control plane's ``GET
+/v1/runs/{id}/replay-bundle`` returns into a structure the Substituter and Step
+API build on.
 
 Deliberately dumb: this module only parses and indexes. It never fetches
 over the network — that's ``bundle_loader.py``'s job — so it has no
@@ -64,7 +63,7 @@ class RecordedEvent:
 class ReplayBundle:
     """A parsed, immutable replay bundle: manifest fields plus every
     event, in seq order and pre-indexed by kind for the Substituter's
-    per-kind cursors (REPLAY_ENGINE.md §2)."""
+    per-kind cursors."""
 
     run_id: str
     project_id: str

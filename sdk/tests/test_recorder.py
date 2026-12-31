@@ -1,4 +1,4 @@
-"""Unit tests for trazo.core.recorder.Recorder (TRZ-P2-03).
+"""Unit tests for trazo.core.recorder.Recorder.
 
 Uses a fake Shipper (records enqueued envelopes; no thread, no network) so
 these tests isolate the Recorder's own envelope-building, fingerprinting,
@@ -42,7 +42,7 @@ def test_emit__requires_an_active_run() -> None:
 def test_emit__replay_mode_ships_nothing_even_with_an_active_run() -> None:
     """Adapters call emit() for run/step lifecycle events regardless of
     mode (no execute_fn to substitute there) — REPLAY mode must still
-    ship nothing, same guarantee boundary() gives (TRZ-P4-02)."""
+    ship nothing, same guarantee boundary() gives."""
     shipper = _FakeShipper()
     recorder = Recorder(shipper=shipper, mode=RecorderMode.REPLAY)
 
@@ -254,8 +254,8 @@ def _bundle_with_one_tool_call() -> ReplayBundle:
 
 
 def test_boundary__replay_mode_never_calls_execute_fn() -> None:
-    """REPLAY_ENGINE.md §1: "the outside world does not run again" —
-    execute_fn is the live call; it must never run in REPLAY mode."""
+    """The outside world does not run again: execute_fn is the live call; it
+    must never run in REPLAY mode."""
     bundle = _bundle_with_one_tool_call()
     substituter = Substituter(bundle)
     recorder = Recorder(
@@ -284,9 +284,8 @@ def test_boundary__replay_mode_never_calls_execute_fn() -> None:
 
 
 def test_boundary__replay_mode_ships_no_new_events() -> None:
-    """Replays are read-only over history (REPLAY_ENGINE.md §2 point 3):
-    a substituted boundary call must never enqueue anything onto the
-    Shipper."""
+    """Replays are read-only over history: a substituted boundary call must
+    never enqueue anything onto the Shipper."""
     bundle = _bundle_with_one_tool_call()
     substituter = Substituter(bundle)
     shipper = _FakeShipper()

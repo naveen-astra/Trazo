@@ -1,11 +1,10 @@
-"""SQLAlchemy Core table definitions mirroring DATABASE.md exactly.
+"""SQLAlchemy Core table definitions.
 
-Core, not ORM: the schema is simple and every query pattern lives
-explicitly in TraceStore; an ORM's identity map and relationship loading
-buy nothing here (CODING_STANDARDS.md §4 — boring technology, deliberately).
+Core, not ORM: the schema is simple and every query pattern lives explicitly in
+TraceStore; an ORM's identity map and relationship loading buy nothing here.
 This module is the single source of truth Alembic's baseline migration
-(migrations/versions/0001_baseline.py) was hand-derived from; the two must
-stay in sync by inspection since generation isn't automated yet.
+(migrations/versions/0001_baseline.py) was hand-derived from; the two must stay
+in sync by inspection since generation isn't automated yet.
 """
 
 from __future__ import annotations

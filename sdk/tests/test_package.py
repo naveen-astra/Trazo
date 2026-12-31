@@ -1,4 +1,4 @@
-"""Placeholder test proving the package imports and is versioned (TRZ-P0-03)."""
+"""Placeholder test proving the package imports and is versioned."""
 
 import trazo
 

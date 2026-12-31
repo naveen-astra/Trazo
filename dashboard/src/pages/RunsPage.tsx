@@ -11,8 +11,7 @@ import { useRuns } from "../hooks/useRuns";
 import { useFilters } from "../lib/filters";
 import { formatCost, formatCount, formatDuration, plural } from "../lib/format";
 
-// The real run.finished status enum (EVENTS.md) plus "running"/"stale"
-// (RunRow.status) — not invented values.
+// The real run.finished status enum plus "running"/"stale" (RunRow.status) — not invented values.
 const STATUSES = ["running", "ok", "error", "blocked", "cancelled", "stale"];
 const STATUS_OPTIONS = [
   { value: "", label: "All" },
@@ -22,16 +21,13 @@ const STATUS_OPTIONS = [
   })),
 ];
 
-// Runs list (TRZ-P2-07): rollups + status + live badge, GET /v1/runs, now
-// wired to the shared project filter, a status filter, and "Load more"
-// pagination via the API's own cursor (both existed server-side and were
-// never consumed here). The first page stays on the live, SSE-refreshed
-// `useRuns` query; pages beyond that are fetched imperatively and
-// appended — keeping the live page live while "more" stays static until
-// the filters change is simpler than trying to make the whole
-// accumulated list re-fetch coherently. No client-side sort: with
-// pagination in play, a sort would silently only reorder whatever page
-// happens to be loaded.
+// Runs list: rollups + status + live badge, GET /v1/runs, now wired to the shared project filter, a
+// status filter, and "Load more" pagination via the API's own cursor (both existed server-side and
+// were never consumed here). The first page stays on the live, SSE-refreshed `useRuns` query; pages
+// beyond that are fetched imperatively and appended — keeping the live page live while "more" stays
+// static until the filters change is simpler than trying to make the whole accumulated list
+// re-fetch coherently. No client-side sort: with pagination in play, a sort would silently only
+// reorder whatever page happens to be loaded.
 export default function RunsPage() {
   const { project } = useFilters();
   const [status, setStatus] = useState<string>("");

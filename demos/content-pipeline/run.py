@@ -1,22 +1,20 @@
 #!/usr/bin/env python3
-"""Run the content-pipeline demo end-to-end (TRZ-P3-03).
+"""Run the content-pipeline demo end-to-end.
 
     uv run --project sdk --extra crewai python demos/content-pipeline/run.py \\
         [--endpoint http://localhost:8420] [--live]
 
 ``--live`` calls a real model (OpenAI with ``TRAZO_DEMO_API_KEY`` or
-``OPENAI_API_KEY``, or a free local one: set ``TRAZO_DEMO_LLM_BASE_URL``
-and ``TRAZO_DEMO_LLM_MODEL`` as ``demos/_shared/README.md`` shows)
-instead of the deterministic fixture script, and
-records the exchange to ``cassette.json`` for fixture mode to replay
-later (TRZ-P3-04) — used by the nightly corpus job (TRZ-P3-05), not by
-CI, which stays zero-cost on the default fixture path.
+``OPENAI_API_KEY``, or a free local one: set ``TRAZO_DEMO_LLM_BASE_URL`` and
+``TRAZO_DEMO_LLM_MODEL`` as ``demos/_shared/README.md`` shows) instead of the
+deterministic fixture script, and records the exchange to ``cassette.json`` for
+fixture mode to replay later — used by the nightly corpus job, not by CI, which
+stays zero-cost on the default fixture path.
 
 Only the SDK's public API is used here (``trazo.init``,
-``trazo.integrations.crewai.instrument``, ``trazo.shutdown``) —
-IMPLEMENTATION_PLAN.md's lane table scopes ``demos/`` to that surface,
-never ``trazo.core`` (see the research-assistant demo's README for why
-the explicit ``trazo.shutdown()`` call is required, not optional).
+``trazo.integrations.crewai.instrument``, ``trazo.shutdown``) — never
+``trazo.core`` (see the research-assistant demo's README for why the explicit
+``trazo.shutdown()`` call is required, not optional).
 """
 
 from __future__ import annotations

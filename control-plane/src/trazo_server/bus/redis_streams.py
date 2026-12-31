@@ -1,6 +1,6 @@
-"""Redis Streams implementation of EventBus (ADR-002).
+"""Redis Streams implementation of EventBus.
 
-MVP bus: one Redis Stream per logical stream (e.g. ``trazo:events``), one
+One Redis Stream per logical stream (e.g. ``trazo:events``), one
 consumer group per logical consumer (e.g. ``store-worker``); a poison
 message is moved to ``<stream>:dlq``. Requires Redis 6.2+ for XAUTOCLAIM's
 3-tuple return (next-cursor, claimed messages, deleted ids).

@@ -1,4 +1,4 @@
-"""Tests for the live SSE API (TRZ-P2-06).
+"""Tests for the live SSE API.
 
 Unit tests exercise ``stream_run_events``/``stream_project_events``
 directly against InMemoryTraceStore with a fake ``is_disconnected``

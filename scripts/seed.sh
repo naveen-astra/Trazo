@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# make seed (DEVELOPMENT_GUIDE.md §2): ingest schema/examples/sample_run.ndjson
-# via the control plane's ingest API (TRZ-P1-05). Requires `make up` first.
+# make seed: ingest schema/examples/sample_run.ndjson via the control plane's
+# ingest API. Requires `make up` first.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

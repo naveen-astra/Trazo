@@ -22,7 +22,7 @@
     {
       "id": 1,
       "title": "Ingest event rate",
-      "description": "TRZ-P1-08: ingest rate, by outcome (accepted | rejected).",
+      "description": "Ingest rate, by outcome (accepted | rejected).",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },

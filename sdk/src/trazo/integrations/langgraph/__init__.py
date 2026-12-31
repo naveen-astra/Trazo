@@ -1,4 +1,4 @@
-"""LangGraph adapter (TRZ-P2-04).
+"""LangGraph adapter.
 
 Usage: ``from trazo.integrations.langgraph import instrument``.
 Requires the ``langgraph`` extra: ``pip install trazo[langgraph]``.

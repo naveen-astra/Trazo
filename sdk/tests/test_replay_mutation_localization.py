@@ -1,9 +1,8 @@
-"""Mutation-localization tests (TRZ-P4-03's DoD): given a recorded run and
-a *mutated* re-drive (a prompt edited, a tool arg edited, or two
-independent calls reordered), the reported divergence must pinpoint
-exactly which call diverged — not just "something, somewhere" — and a
-benign reorder within lookahead must *not* be reported as a divergence
-at all.
+"""Mutation-localization tests: given a recorded run and a *mutated* re-drive
+(a prompt edited, a tool arg edited, or two independent calls reordered), the
+reported divergence must pinpoint exactly which call diverged — not just
+"something, somewhere" — and a benign reorder within lookahead must *not* be
+reported as a divergence at all.
 """
 
 from __future__ import annotations

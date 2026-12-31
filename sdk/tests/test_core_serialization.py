@@ -1,5 +1,4 @@
-"""Unit tests for trazo.core.serialization (hoisted from the LangGraph
-adapter in TRZ-P2-04 to TRZ-P3-01, since none of it is framework-specific)."""
+"""Unit tests for trazo.core.serialization."""
 
 from __future__ import annotations
 

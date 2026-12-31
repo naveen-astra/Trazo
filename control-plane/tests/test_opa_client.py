@@ -1,6 +1,5 @@
-"""Unit tests for HttpOpaClient (TRZ-P6-03), against a mocked transport --
-no live OPA process needed. test_opa_client_integration.py covers the
-real-process path."""
+"""Unit tests for HttpOpaClient, against a mocked transport -- no live OPA
+process needed. test_opa_client_integration.py covers the real-process path."""
 
 from __future__ import annotations
 

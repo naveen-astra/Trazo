@@ -1,8 +1,8 @@
-"""Disk spool for events that failed to ship (TRZ-P2-03): ``.trazo/spool/*.ndjson``.
+"""Disk spool for events that failed to ship: ``.trazo/spool/*.ndjson``.
 
-A spool drain is attempted before every new ship (SDK.md §2); events are
-dropped — with a single rate-limited warning, at the Shipper layer — only
-once the spool exceeds ``TRAZO_SPOOL_MAX_MB`` (default 256).
+A spool drain is attempted before every new ship; events are dropped — with a
+single rate-limited warning, at the Shipper layer — only once the spool exceeds
+``TRAZO_SPOOL_MAX_MB`` (default 256).
 
 Each batch belongs to the server it failed to reach, and only a client of
 that server sends it. The server is part of the file name --

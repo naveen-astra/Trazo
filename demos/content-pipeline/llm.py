@@ -1,8 +1,5 @@
-"""The content-pipeline demo's LLM calls (TRZ-P3-03, live mode TRZ-P3-04):
-deterministic by default, same rationale as the research-assistant demo's
-``llm.py`` — TRZ-P3-02's "deterministic-ish fixture inputs" DoD and
-TRZ-P3-04's "zero API cost" constraint apply to every demo, not just the
-first one.
+"""The content-pipeline demo's LLM calls: deterministic by default, same
+rationale as the research-assistant demo's ``llm.py``: no API cost.
 
 Unlike the LangGraph demo (one ``@trace_llm``-wrapped function per node),
 CrewAI's ``Agent`` takes a single ``llm`` object whose ``call()`` method

@@ -1,5 +1,4 @@
-"""Request-scoped structlog context (ARCHITECTURE.md §8: "request_id...
-where applicable"). Binds a request_id to every log line emitted while
+"""Request-scoped structlog context. Binds a request_id to every log line emitted while
 handling a request, and echoes it back as a response header for tracing
 across services.
 """

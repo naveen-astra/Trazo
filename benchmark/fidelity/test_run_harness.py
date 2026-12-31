@@ -1,4 +1,4 @@
-"""Unit tests for the fidelity harness (TRZ-P4-07)."""
+"""Unit tests for the fidelity harness."""
 
 from __future__ import annotations
 

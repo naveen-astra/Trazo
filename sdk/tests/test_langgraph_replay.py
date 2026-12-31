@@ -1,5 +1,5 @@
-"""Replaying a LangGraph run must never call a real model or tool
-(ADR-004), whichever way the graph makes the call."""
+"""Replaying a LangGraph run must never call a real model or tool,
+whichever way the graph makes the call."""
 
 from __future__ import annotations
 

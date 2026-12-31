@@ -1,7 +1,6 @@
-"""LangChain callback handler bridging LangGraph node/LLM/tool activity
-into Recorder (TRZ-P2-04) — SDK.md §3's LangGraph contract: step
-boundaries via node-level middleware, LLM/tool capture via a LangChain
-callbacks handler scoped to the run context.
+"""LangChain callback handler bridging LangGraph node/LLM/tool activity into
+Recorder — step boundaries via node-level middleware, LLM/tool capture via a
+LangChain callbacks handler scoped to the run context.
 
 Design notes (see exploration behind this file — verified empirically
 against langgraph 0.2.76 / langchain-core 0.3.86, not assumed):
@@ -118,17 +117,16 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         callback exception as a logged warning *unless*
         ``handler.raise_error`` is true, in which case it re-raises —
         the only mechanism by which a callback can actually abort an
-        action (verified empirically, TRZ-P6-04: a plain raise from
+        action (verified empirically: a plain raise from
         ``on_tool_start`` was silently logged and the tool ran anyway).
 
-        Overridden as a *read-only* property (base class default: a
-        plain writable ``False`` attribute, hence the ``type: ignore`` —
-        LangChain only ever reads this attribute, never assigns to it,
-        so narrowing it to read-only here is safe in practice) so it's
-        true *only* for the exact instant a ``*_start`` callback is raising
-        a ``PolicyDenied`` or a ``ReplayDivergence`` — everything else must
-        keep failing silently per AGENTS.md's hard rule (the SDK must never
-        crash the host agent except for those two)."""
+        Overridden as a *read-only* property (base class default: a plain
+        writable ``False`` attribute, hence the ``type: ignore`` — LangChain
+        only ever reads this attribute, never assigns to it, so narrowing it to
+        read-only here is safe in practice) so it's true *only* for the exact
+        instant a ``*_start`` callback is raising a ``PolicyDenied`` or a
+        ``ReplayDivergence`` — everything else must keep failing silently (the
+        SDK must never crash the host agent except for those two)."""
         return self._armed_for_raise
 
     # ---- replay: answering calls from the recording ----
@@ -396,17 +394,17 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         side_effect_class = "external"  # conservative default; see README
         json_safe_args = to_json_safe(args)
 
-        # TRZ-P6-04: raising PolicyDenied here, before the tool ever runs,
-        # is what makes "the blocked call never executes" true --
-        # on_tool_start fires before LangChain dispatches to the tool's
-        # own _run/_arun. ``_armed_for_raise`` is deliberately reset only
-        # on the *success* path below, never in a finally: a finally runs
-        # during the raising call's own stack unwinding, i.e. before
-        # LangChain's handle_event gets to check handler.raise_error at
-        # all -- disarming there would reset the flag a moment too early
-        # and the exception would go right back to being silently logged
-        # (this was tried and empirically failed while building this;
-        # see the raise_error property's docstring for the mechanism).
+        # Raising PolicyDenied here, before the tool ever runs, is what makes
+        # "the blocked call never executes" true -- on_tool_start fires before
+        # LangChain dispatches to the tool's own _run/_arun.
+        # ``_armed_for_raise`` is deliberately reset only on the *success* path
+        # below, never in a finally: a finally runs during the raising call's
+        # own stack unwinding, i.e. before LangChain's handle_event gets to
+        # check handler.raise_error at all -- disarming there would reset the
+        # flag a moment too early and the exception would go right back to
+        # being silently logged (this was tried and empirically failed while
+        # building this; see the raise_error property's docstring for the
+        # mechanism).
         if self._policy_hook is not None:
             self._armed_for_raise = True
             self._policy_hook.check(

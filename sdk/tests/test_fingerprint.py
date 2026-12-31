@@ -1,11 +1,10 @@
-"""Golden-file + property tests for trazo.core.fingerprint (TRZ-P2-02).
+"""Golden-file + property tests for trazo.core.fingerprint.
 
-Golden tests pin exact canonical-JSON byte strings (not just "whatever the
-code produces") so a future refactor that silently changes ordering, NFC
-normalization, or float formatting is caught immediately — this is the
-single shared implementation record and replay both depend on
-(AGENTS.md); drift here is a silent replay-corruption bug, not a cosmetic
-diff.
+Golden tests pin exact canonical-JSON byte strings (not just "whatever the code
+produces") so a future refactor that silently changes ordering, NFC
+normalization, or float formatting is caught immediately — this is the single
+shared implementation record and replay both depend on; drift here is a silent
+replay-corruption bug, not a cosmetic diff.
 """
 
 from __future__ import annotations

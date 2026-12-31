@@ -1,8 +1,7 @@
 """Alembic environment: async engine sourced from trazo_server.config.Settings.
 
-The control plane has no sync DB driver installed (asyncpg is async-only,
-per ADR-003 + the asyncio-native rule in CODING_STANDARDS.md §1), so this
-follows SQLAlchemy's async Alembic pattern rather than the sync template.
+The control plane has no sync DB driver installed (asyncpg is async-only), so
+this follows SQLAlchemy's async Alembic pattern rather than the sync template.
 """
 
 from __future__ import annotations

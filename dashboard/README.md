@@ -1,8 +1,8 @@
 # dashboard
 
 React + TypeScript (strict) + Vite. Server state via TanStack Query; the
-dashboard is a pure API consumer with no business logic of its own
-(ARCHITECTURE §2.3). API types are generated from the control plane's
+dashboard is a pure API consumer with no business logic of its own.
+API types are generated from the control plane's
 OpenAPI schema (`make gen-api-types`); hand-written API types are a bug.
 
 ## Development

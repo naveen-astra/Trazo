@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Release-readiness check (TRZ-P7-02): the tag being released must match
-every package's own declared version exactly — a wheel/bundle built from
-mismatched versions is the kind of mistake that's invisible until someone
-downstream tries to correlate a GitHub Release with what's actually
-inside it.
+"""Release-readiness check: the tag being released must match every package's
+own declared version exactly — a wheel/bundle built from mismatched versions is
+the kind of mistake that's invisible until someone downstream tries to
+correlate a GitHub Release with what's actually inside it.
 
 Usage: check_release_versions.py <tag> <sdk_pyproject.toml>
     <control_plane_pyproject.toml> <dashboard_package.json>

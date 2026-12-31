@@ -1,10 +1,8 @@
 import { expect, test } from "@playwright/test";
 
-// Phase 2 checkpoint (TASKS/PHASE_2.md): "timeline renders". Exercises the
-// exact user flow TRZ-P2-07 built: land on the runs list, open a run,
-// confirm the kind-colored/step-grouped timeline renders, open the
-// payload drawer for one event. Assumes a live control plane with at
-// least one finished run — scripts/smoke/phase2.sh seeds exactly one
+// The main walk through a run: land on the runs list, open a run, confirm the
+// kind-colored/step-grouped timeline renders, open the payload drawer for one event. Assumes a live
+// control plane with at least one finished run — scripts/smoke/phase2.sh seeds exactly one
 // ("phase2-smoke", the toy LangGraph agent) before running this spec.
 //
 // The runs list moved to /runs when the Overview became the index route,

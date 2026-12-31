@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Build a replay-bundle cache file directly from a Shipper's disk spool
-(TRZ-P4-08), skipping the control plane entirely.
+"""Build a replay-bundle cache file directly from a Shipper's disk spool,
+skipping the control plane entirely.
 
     python benchmark/fidelity/spool_to_bundle.py <run_id> \\
         --spool-dir .trazo/spool --cache-dir .trazo/cache

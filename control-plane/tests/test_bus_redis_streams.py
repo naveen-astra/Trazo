@@ -1,10 +1,9 @@
 """Integration tests for RedisStreamsBus against a live Redis.
 
-Skipped automatically when Redis isn't reachable (DEVELOPMENT_GUIDE.md:
-these need `make up`). TRZ-P1-03's unit-test DoD is satisfied by
-test_bus_memory.py; this file proves the real implementation honors the
-same Protocol against actual Redis Streams semantics (XGROUP/XREADGROUP/
-XACK/XAUTOCLAIM/DLQ).
+Skipped automatically when Redis isn't reachable (`make up` starts one).
+test_bus_memory.py covers the logic; this file proves the real implementation
+honors the same Protocol against actual Redis Streams semantics
+(XGROUP/XREADGROUP/ XACK/XAUTOCLAIM/DLQ).
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
-"""Fetches a replay bundle over HTTP and caches it on disk (TRZ-P4-01):
+"""Fetches a replay bundle over HTTP and caches it on disk:
 ``.trazo/cache/<run_id>.ndjson`` for the bundle itself, ``.trazo/cache/
-blobs/<sha256>`` for lazily-fetched blobs (REPLAY_ENGINE.md §7).
+blobs/<sha256>`` for lazily-fetched blobs.
 
 Only a bundle whose run is no longer ``running`` is cached — the control
 plane's own ``Cache-Control`` header says as much (query.py's

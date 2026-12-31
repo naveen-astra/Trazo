@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Phase 0 integration checkpoint (TASKS/PHASE_0.md): a clean
-# `docker compose up` reaches healthy, /healthz and /readyz return 200,
-# and the dashboard placeholder serves.
+# Smoke test, stack: a clean `docker compose up` reaches healthy, /healthz and
+# /readyz return 200, and the dashboard serves.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -41,7 +40,7 @@ echo
 echo "==> /metrics responds"
 curl -fsS http://localhost:8420/metrics/ | head -3
 
-echo "==> dashboard placeholder serves"
+echo "==> dashboard serves"
 for i in $(seq 1 30); do
     if curl -fsS http://localhost:5173/ | grep -qi "trazo"; then
         break

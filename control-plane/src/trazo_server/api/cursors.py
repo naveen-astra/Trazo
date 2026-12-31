@@ -1,4 +1,4 @@
-"""Opaque pagination cursors (API_SPEC.md: "cursor opaque").
+"""Opaque pagination cursors.
 
 Keyset (seek) pagination, not OFFSET: the cursor anchors on the last row
 a client saw, so a concurrent insert elsewhere in the table can never

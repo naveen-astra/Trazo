@@ -1,9 +1,7 @@
-"""Enforces AI_DEBUGGER.md §2's "pure functions... no I/O, no store
-access" rule for every module under ``trazo_server.detectors`` (TRZ-P5-03
-'s "pure-function contract enforced by lint rule" DoD): an AST scan, not
-a runtime check, so a detector doesn't even need to be *called* for a
-banned import to fail CI — a bad `import` alone is enough to break this
-test, before it ever gets a chance to do any I/O.
+"""Every module under ``trazo_server.detectors`` must be pure: no I/O and no
+store access. This is an AST scan, not a runtime check, so a detector doesn't
+even need to be *called* for a banned import to fail CI — a bad `import` alone
+is enough to break this test, before it ever gets a chance to do any I/O.
 """
 
 from __future__ import annotations
@@ -74,5 +72,5 @@ def test_no_detector_module_imports_io_or_store_access() -> None:
 
     assert not offenders, (
         "detectors must be pure functions of (event, window) — no I/O, no "
-        f"store access (AI_DEBUGGER.md §2); found banned imports: {offenders}"
+        f"store access; found banned imports: {offenders}"
     )

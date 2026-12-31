@@ -1,10 +1,10 @@
-"""Typed exceptions for the SDK (CODING_STANDARDS.md §1).
+"""Typed exceptions for the SDK.
 
-AGENTS.md's hard rule: the SDK must never crash the host agent during a
-run. The only exceptions it raises into user code during a run are
-PolicyDenied and ReplayDivergence (added in later phases). NotInitializedError
-is a setup-time contract violation (calling the SDK before ``trazo.init``),
-not a runtime crash — raising clearly here is correct, not a violation.
+The SDK must never crash the host agent during a run. The only exceptions it
+raises into user code during a run are PolicyDenied and ReplayDivergence.
+NotInitializedError is a setup-time contract violation (calling the SDK before
+``trazo.init``), not a runtime crash — raising clearly here is correct, not a
+violation.
 """
 
 from __future__ import annotations
@@ -32,15 +32,14 @@ class NoActiveRunError(TrazoError):
 
 class ReplayNotConfiguredError(TrazoError):
     """Raised when a Recorder in REPLAY mode has no Substituter attached —
-    a setup-time contract violation (TRZ-P4-02), not a replay divergence."""
+    a setup-time contract violation, not a replay divergence."""
 
 
 class PolicyDenied(TrazoError):
-    """Raised by ``PolicyHook.check()`` (TRZ-P6-04, ADR-006) on a deny or
-    escalate decision while in ``enforce`` mode. Callers must let this
-    propagate uncaught — the governed action has not executed yet, and
-    swallowing this exception is exactly how a blocked call would end up
-    running anyway."""
+    """Raised by ``PolicyHook.check()`` on a deny or escalate decision while in
+    ``enforce`` mode. Callers must let this propagate uncaught — the governed
+    action has not executed yet, and swallowing this exception is exactly how a
+    blocked call would end up running anyway."""
 
     def __init__(self, *, decision: str, policy_id: str, reasons: list[str]) -> None:
         reason_text = "; ".join(reasons) if reasons else "no reason given"

@@ -1,11 +1,11 @@
 """Contract test: trazo_server.events vs schema/trace-event.v1.schema.json.
 
-TRZ-P1-02 DoD: this job must fail on deliberate drift between the pydantic
-models and the JSON Schema. Two independent checks enforce that:
-(1) structural comparison of required/optional field names per payload and
-envelope, (2) every fixture event round-trips through the models and the
-resulting JSON still validates against the schema. The drift tests mutate
-a schema copy to prove check (1) actually discriminates.
+This job must fail on deliberate drift between the pydantic models and the JSON
+Schema. Two independent checks enforce that: (1) structural comparison of
+required/optional field names per payload and envelope, (2) every fixture event
+round-trips through the models and the resulting JSON still validates against
+the schema. The drift tests mutate a schema copy to prove check (1) actually
+discriminates.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_PATH = REPO_ROOT / "schema" / "trace-event.v1.schema.json"
 EXAMPLES_PATH = REPO_ROOT / "schema" / "examples" / "sample_run.ndjson"
 
-# schema $defs payload name -> event kind (EVENTS.md §2 / schema $defs).
+# schema $defs payload name -> event kind (schema $defs).
 PAYLOAD_DEFN_TO_KIND = {
     "runStartedPayload": "run.started",
     "runFinishedPayload": "run.finished",

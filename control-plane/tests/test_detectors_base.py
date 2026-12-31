@@ -1,4 +1,4 @@
-"""Unit tests for trazo_server.detectors.base (TRZ-P5-03)."""
+"""Unit tests for trazo_server.detectors.base."""
 
 from __future__ import annotations
 

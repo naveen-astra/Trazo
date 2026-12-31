@@ -1,11 +1,11 @@
-"""Unit tests for StoreWorker (TRZ-P1-06).
+"""Unit tests for StoreWorker.
 
-Uses InMemoryEventBus + InMemoryTraceStore + a tmp_path FilesystemBlobStore
-so these run fully offline. The headline test
-(``test_store_worker__kill_and_restart_mid_stream_loses_nothing``) proves
-the task's DoD: a worker that crashes after persisting but before acking
-does not lose events, and the reclaim-and-reprocess path does not
-duplicate them (upsert_events is idempotent on (run_id, seq)).
+Uses InMemoryEventBus + InMemoryTraceStore + a tmp_path FilesystemBlobStore so
+these run fully offline. The headline test
+(``test_store_worker__kill_and_restart_mid_stream_loses_nothing``) proves that
+a worker that crashes after persisting but before acking does not lose events,
+and the reclaim-and-reprocess path does not duplicate them (upsert_events is
+idempotent on (run_id, seq)).
 """
 
 from __future__ import annotations
@@ -107,11 +107,10 @@ async def test_store_worker__persists_full_sample_run_and_builds_rollup(
 async def test_store_worker__projects_detection_raised_into_detections_table(
     tmp_path: Path,
 ) -> None:
-    """TRZ-P5-06: a detection.raised event flowing through the same
-    generic EVENTS_STREAM consumption every other kind uses must also
-    populate the detections query-optimized projection (DATABASE.md §2),
-    mirroring how run.started/run.finished already maintain the runs
-    rollup."""
+    """A detection.raised event flowing through the same generic EVENTS_STREAM
+    consumption every other kind uses must also populate the detections
+    query-optimized projection, mirroring how run.started/run.finished already
+    maintain the runs rollup."""
     bus = InMemoryEventBus()
     trace_store = InMemoryTraceStore()
     blob_store = FilesystemBlobStore(tmp_path)
@@ -155,8 +154,8 @@ async def test_store_worker__projects_detection_raised_into_detections_table(
 async def test_store_worker__projects_policy_decision_into_policy_decisions_table(
     tmp_path: Path,
 ) -> None:
-    """TRZ-P6-05: same generic-consumption projection pattern as
-    detection.raised, for policy.decision."""
+    """Same generic-consumption projection pattern as detection.raised, for
+    policy.decision."""
     bus = InMemoryEventBus()
     trace_store = InMemoryTraceStore()
     blob_store = FilesystemBlobStore(tmp_path)

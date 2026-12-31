@@ -1,5 +1,5 @@
-# The one true local environment (ADR-007). `make up` from the repo root.
-# MinIO is opt-in: `docker compose --profile minio up` (ADR-010).
+# The one true local environment. `make up` from the repo root. MinIO is
+# opt-in: `docker compose --profile minio up`.
 
 services:
   postgres:
@@ -21,7 +21,7 @@ services:
   redis:
     image: redis:7-alpine
     # AOF on: the bus is the durability handoff between ingest ack and
-    # persistence (ARCHITECTURE §3, ADR-002).
+    # persistence.
     command: ["redis-server", "--appendonly", "yes"]
     ports:
       - "${REDIS_PORT:-6379}:6379"
@@ -41,8 +41,7 @@ services:
     volumes:
       # Only the runtime policies -- policies/tests/ (opa test fixtures)
       # is deliberately excluded so the running server's data.trazo.decision
-      # document never carries test-only helper rules on every request
-      # (TRZ-P6-01).
+      # document never carries test-only helper rules on every request.
       - ../policies/trazo:/policies:ro
 
   control-plane:

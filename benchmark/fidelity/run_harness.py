@@ -1,21 +1,19 @@
 #!/usr/bin/env python3
-"""Fidelity harness (TRZ-P4-07): one command regenerates RESEARCH.md's
-RQ1 table from ``benchmark/corpus/index.json``.
+"""Fidelity harness: one command regenerates the RQ1 table from
+``benchmark/corpus/index.json``.
 
     python benchmark/fidelity/run_harness.py [--corpus-index PATH] \\
         [--endpoint http://localhost:8420] [--out PATH]
 
-For each corpus entry, runs the matching demo's ``replay_entrypoint.py
-<run_id> --json`` as its own subprocess (never both demos' same-named
-``llm``/``agent`` modules in one interpreter — see each entrypoint
-script's own docstring) via ``uv run``, parses its ``trazo verify``-shaped
-JSON report, and aggregates boundary fidelity / state fidelity / replay
-overhead — RESEARCH.md RQ1's three headline metrics — across the whole
-corpus and per project/framework.
+For each corpus entry, runs the matching demo's ``replay_entrypoint.py <run_id>
+--json`` as its own subprocess (never both demos' same-named ``llm``/``agent``
+modules in one interpreter — see each entrypoint script's own docstring) via
+``uv run``, parses its ``trazo verify``-shaped JSON report, and aggregates
+boundary fidelity / state fidelity / replay overhead across the whole corpus
+and per project/framework.
 
 Writes a markdown table to ``--out`` (default ``benchmark/fidelity/
-results.md``); RESEARCH.md links to that file rather than embedding it,
-so this script is the only thing that ever needs to regenerate it.
+results.md``).
 """
 
 from __future__ import annotations

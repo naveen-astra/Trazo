@@ -1,4 +1,4 @@
-"""Store worker: bus consumer -> TraceStore persist (TRZ-P1-06).
+"""Store worker: bus consumer -> TraceStore persist.
 
 Consumes ``EVENTS_STREAM`` under ``STORE_WORKER_GROUP``, persists each
 event via TraceStore (idempotent on (run_id, seq) — reprocessing the same
@@ -7,7 +7,7 @@ offloads any offloadable payload field over the 32KB inline limit to
 BlobStore, maintains the run rollup on ``run.started``/``run.finished``,
 and marks runs stale past the configured TTL. Poison messages (JSON/schema
 validation failure) go to the DLQ via ``EventBus.dead_letter``, never
-blocking the consumer group (ARCHITECTURE.md §7).
+blocking the consumer group.
 """
 
 from __future__ import annotations
@@ -38,9 +38,9 @@ from trazo_server.topics import EVENTS_STREAM, STORE_WORKER_GROUP
 
 log = structlog.get_logger(__name__)
 
-_BLOB_INLINE_MAX = 32_768  # bytes; ARCHITECTURE.md §6 TRAZO_BLOB_INLINE_MAX
+_BLOB_INLINE_MAX = 32_768  # bytes
 
-# Which payload fields may be offloaded, per event kind (EVENTS.md §2).
+# Which payload fields may be offloaded, per event kind.
 _OFFLOADABLE_FIELDS_BY_KIND: dict[str, frozenset[str]] = {
     "run.started": frozenset({"entry_input"}),
     "step.started": frozenset({"state_before"}),
@@ -67,7 +67,7 @@ def _detection_id_from_event(event_id: str) -> str:
 
 def _policy_decision_id_from_event(event_id: str) -> str:
     """Same derivation as ``_detection_id_from_event``, for
-    policy_decisions' own identity (TRZ-P6-05)."""
+    policy_decisions' own identity."""
     _, _, ulid = event_id.partition("_")
     return f"dec_{ulid}"
 
@@ -148,8 +148,8 @@ class StoreWorker:
         Never raises on a transient bus/store error — logs and keeps going,
         because a worker that crashes the whole control-plane process on a
         momentary Redis/Postgres hiccup is worse than one that's briefly
-        behind (ARCHITECTURE.md §7: workers never block the group).
-        Cancellation (task shutdown) propagates normally.
+        behind: workers never block the group. Cancellation (task shutdown)
+        propagates normally.
         """
         iterations = 0
         group_ready = False
@@ -217,7 +217,7 @@ class StoreWorker:
             raise asyncio.CancelledError() from None
 
     async def _refresh_bus_metrics(self) -> None:
-        """Update the P1-08 bus-lag/DLQ-depth gauges from current bus state."""
+        """Update the bus-lag/DLQ-depth gauges from current bus state."""
         BUS_LAG_MESSAGES.set(await self._bus.lag(EVENTS_STREAM, STORE_WORKER_GROUP))
         BUS_DLQ_DEPTH_MESSAGES.set(await self._bus.dlq_depth(EVENTS_STREAM))
 

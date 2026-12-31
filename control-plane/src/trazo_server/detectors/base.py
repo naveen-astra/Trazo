@@ -1,11 +1,11 @@
-"""Detector contract (TRZ-P5-03, AI_DEBUGGER.md §2).
+"""Detector contract.
 
 Every detector must be a pure function of ``(event, window)`` — no I/O,
 no store access; anything a detector needs must be derivable from the
 event stream alone. That's what makes the exact same detector code
 runnable both online (``DetectorWorker``, bus-driven) and offline
 (``benchmark/detection/runner.py``, fed recorded streams directly, no
-bus, no worker) — "same code online and offline is the point" (§3).
+bus, no worker): the same code runs online and offline.
 ``tests/test_detectors_purity.py`` enforces the no-I/O half of that
 contract by AST-scanning every module in this package for disallowed
 imports.
@@ -21,7 +21,7 @@ from typing import Any, Protocol
 
 from trazo_server.events import Event
 
-# EVENTS.md §2.3: the boundary kinds a window's ring buffer tracks.
+# The boundary kinds a window's ring buffer tracks.
 _BOUNDARY_KINDS = frozenset(
     {"llm.call", "tool.call", "memory.read", "memory.write", "human.checkpoint"}
 )
@@ -92,8 +92,7 @@ class RunWindow:
     """Per-run rolling state every detector reads from: ring buffers of
     recent boundary events and step state-hashes, running cost/token
     totals. Rebuilt fully from ``TraceStore`` on worker restart — never
-    persisted itself (``DetectorWorker._rebuild_window``, TRZ-P5-03's
-    "restart rebuild" DoD)."""
+    persisted itself (``DetectorWorker._rebuild_window``)."""
 
     def __init__(self, run_id: str, *, max_size: int = _DEFAULT_WINDOW_SIZE) -> None:
         self.run_id = run_id
@@ -180,11 +179,11 @@ class RunWindow:
 
 class Detector(Protocol):
     """``id`` names the detector (matches ``DetectorName`` in
-    ``trazo_server.events``); ``on_event`` returns a ``Detection`` the
-    moment its condition is met, or ``None`` otherwise. Deterministic:
-    the same event sequence must always produce the same detections (the
-    LLM drift classifier, TRZ-P5-07, is the one sanctioned exception —
-    its nondeterminism is measured, not hidden)."""
+    ``trazo_server.events``); ``on_event`` returns a ``Detection`` the moment
+    its condition is met, or ``None`` otherwise. Deterministic: the same event
+    sequence must always produce the same detections (the LLM drift classifier
+    is the one sanctioned exception — its nondeterminism is measured, not
+    hidden)."""
 
     id: str
 

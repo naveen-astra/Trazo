@@ -1,8 +1,6 @@
-"""``trazo`` CLI entry point (TRZ-P2-08, replay/verify added TRZ-P4-06):
-argparse dispatcher for ``tail``, ``doctor``, ``flush``, ``replay``,
-``verify`` and ``fork``.
-Registered as the ``trazo`` console script (pyproject.toml
-``[project.scripts]``).
+"""``trazo`` CLI entry point: argparse dispatcher for ``tail``, ``doctor``,
+``flush``, ``replay``, ``verify`` and ``fork``. Registered as the ``trazo``
+console script (pyproject.toml ``[project.scripts]``).
 """
 
 from __future__ import annotations

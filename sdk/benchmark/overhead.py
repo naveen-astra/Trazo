@@ -1,4 +1,4 @@
-"""Recorder overhead micro-benchmark harness (TRZ-P2-03).
+"""Recorder overhead micro-benchmark harness.
 
 Measures the SDK's own instrumentation overhead in isolation — wrapping a
 trivial function in ``Recorder.boundary`` vs calling it directly, with a
@@ -6,10 +6,8 @@ no-op Shipper so network I/O (which happens on the Shipper's own
 background thread and never blocks the caller anyway) isn't conflated
 with the caller-thread overhead this budget is actually about.
 
-This is the foundation TRZ-P2-09 applies to a real toy agent in nightly
-CI, asserting ARCHITECTURE.md §2's budget: SDK overhead <= 10% wall-clock.
-P2-03's job is just for this harness to exist and produce a number; P2-09
-owns picking a real agent and wiring the threshold assertion.
+This only reports a number. ``agent_overhead.py`` checks the budget (SDK
+overhead <= 10% wall-clock) against a toy agent in nightly CI.
 
 Run directly: ``uv run python -m benchmark.overhead`` (from ``sdk/``).
 """
@@ -95,8 +93,8 @@ def main() -> None:
         "\nNote: the baseline call here (`x * 2`) costs nanoseconds, so the "
         "SDK's fixed per-call overhead (context manager, fingerprint sha256, "
         "ULID generation) necessarily dominates and produces a huge-looking "
-        "percentage. That is expected and is NOT the ARCHITECTURE.md §2 "
-        "<=10% budget check — TRZ-P2-09 measures overhead against a real "
+        "percentage. That is expected and is NOT the "
+        "<=10% budget check: agent_overhead.py measures that against a real "
         "toy agent, where tool/LLM call latency is milliseconds-to-seconds "
         "and the same fixed overhead becomes a small fraction of it."
     )

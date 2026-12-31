@@ -1,4 +1,4 @@
-"""CrewAI adapter (TRZ-P3-01).
+"""CrewAI adapter.
 
 Usage: ``from trazo.integrations.crewai import instrument``.
 Requires the ``crewai`` extra: ``pip install trazo[crewai]``.

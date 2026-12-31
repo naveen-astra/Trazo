@@ -1,12 +1,12 @@
-"""Real LLM calls for demo `--live` mode (TRZ-P3-04).
+"""Real LLM calls for demo `--live` mode.
 
-Deliberately minimal: one function, one provider (OpenAI's chat
-completions shape — the closest thing to a lingua franca; many gateways
-and other providers emulate this exact JSON shape), via `httpx` (already
-an SDK dependency, so no new one is added for this). Demos don't need a
-provider-abstraction layer; they need exactly enough to generate real
-completions for `--live` runs (TRZ-P3-05's nightly corpus job) and to
-refresh a fixture cassette (`cassette.py`) for everyone else.
+Deliberately minimal: one function, one provider (OpenAI's chat completions
+shape — the closest thing to a lingua franca; many gateways and other providers
+emulate this exact JSON shape), via `httpx` (already an SDK dependency, so no
+new one is added for this). Demos don't need a provider-abstraction layer; they
+need exactly enough to generate real completions for `--live` runs (the nightly
+corpus job) and to refresh a fixture cassette (`cassette.py`) for everyone
+else.
 
 Any server that speaks this shape works, including a free local one.
 Configuration comes from the environment:

@@ -1,4 +1,4 @@
-"""Unit tests for PolicyHook (TRZ-P6-04)."""
+"""Unit tests for PolicyHook."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""TrazoBench adapter interfaces (TRZ-P7-01, RESEARCH.md RQ3).
+"""TrazoBench adapter interfaces.
 
 Small ``Protocol``s any tool -- Trazo's own or a third party's -- can
 implement to be scored by TrazoBench's runners:
@@ -13,7 +13,7 @@ never builds itself. A third party scoring their own tool against
 TrazoBench shouldn't have to reimplement that bookkeeping just to be
 scored at all -- handing over the whole run's events and getting back
 every ``Detection`` found is the smallest surface that still lets the
-runner compute precision/recall/FPR/latency (RESEARCH.md RQ2/RQ3).
+runner compute precision/recall/FPR/latency.
 
 Latency scoring needs to know *which event* a detection fired at, but
 ``Detection`` (``trazo_server.detectors.base``) carries no seq of its
@@ -102,8 +102,7 @@ class TrazoDetectorAdapter:
 
 class RandomFlaggerAdapter:
     """The RQ3 baseline: flags a fixed fraction of boundary events, with
-    no regard for their content, to anchor the scale (RESEARCH.md's
-    "trivial baseline (random flagger)") -- what precision/recall a
+    no regard for their content, to anchor the scale -- what precision/recall a
     detector that isn't actually detecting anything would score.
 
     Deterministic given ``(run_id, event_id)`` rather than seeded from
@@ -154,7 +153,7 @@ class ReplayAdapter(Protocol):
     """Implement this to register a new project's replay tool for
     ``benchmark/fidelity/run_harness.py`` (RQ1/RQ3).
 
-    Not literally ``replay(bundle) -> report`` (RESEARCH.md's shorthand):
+    Not literally ``replay(bundle) -> report``:
     ``trazo.replay.Session.run_to()`` needs a *registered entrypoint*
     per framework to re-invoke (building the agent, wrapping it with the
     right ``instrument()``, invoking it) -- there is no generic way to
@@ -164,7 +163,7 @@ class ReplayAdapter(Protocol):
     score *does* share: given a corpus entry's ``run_id`` and a live
     control-plane endpoint to fetch it from, produce a report shaped
     like ``trazo verify --json``'s own stable, documented output
-    (REPLAY_ENGINE.md) -- ``boundary_fidelity``, ``state_fidelity``,
+    -- ``boundary_fidelity``, ``state_fidelity``,
     ``replay_overhead``, ``divergences``.
     """
 

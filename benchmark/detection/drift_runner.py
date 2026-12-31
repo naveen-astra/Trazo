@@ -8,8 +8,7 @@
 Separate from ``runner.py`` on purpose. That one scores the deterministic
 rule detectors, reproduces byte for byte from the committed corpus, and
 needs nothing running. This one asks a language model, so its numbers
-belong to a named model and may move between runs (AI_DEBUGGER.md §5: "the
-benchmark must not depend on a 7B model's mood"). It drives
+belong to a named model and may move between runs. It drives
 ``trazo_server.drift.DriftDetector`` through the same ``RunWindow``
 dispatch the worker uses.
 
