@@ -1,4 +1,4 @@
-"""Unit tests for the offline detector scorer (TRZ-P5-05)."""
+"""Unit tests for the offline detector scorer."""
 
 from __future__ import annotations
 

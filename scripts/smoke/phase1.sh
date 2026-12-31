@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Phase 1 integration checkpoint (TASKS/PHASE_1.md): seed the hand-crafted
-# sample trace via the ingest API, confirm the store worker persists it
-# (row counts, run rollup) and re-seeding is idempotent, read it back via
-# the query API, and confirm the DLQ is empty.
+# Smoke test, ingest and query: seed the hand-crafted sample trace via the
+# ingest API, confirm the store worker persists it (row counts, run rollup) and
+# re-seeding is idempotent, read it back via the query API, and confirm the DLQ
+# is empty.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -41,7 +41,7 @@ for i in $(seq 1 60); do
     sleep 2
 done
 
-echo "==> waiting for /readyz (real Postgres + Redis checks, TRZ-P1-08)"
+echo "==> waiting for /readyz (real Postgres + Redis checks)"
 for i in $(seq 1 30); do
     if curl -fsS "$BASE_URL/readyz" 2>/dev/null | python3 -c "import json,sys; sys.exit(0 if json.load(sys.stdin)['status']=='ready' else 1)"; then
         break

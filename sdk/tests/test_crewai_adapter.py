@@ -1,6 +1,6 @@
-"""Integration test for the CrewAI adapter (TRZ-P3-01).
+"""Integration test for the CrewAI adapter.
 
-DoD: boundary-coverage audit — every LLM/tool call the toy crew makes must
+Boundary-coverage audit — every LLM/tool call the toy crew makes must
 be intercepted. Fake LLMs drive ``crewai_event_bus`` exactly the way a
 real provider does (``BaseLLM._emit_call_started_event`` etc.) and use the
 documented ReAct text format (``crewai.agents.parser``) rather than
@@ -175,7 +175,7 @@ def test_instrument__traces_toy_crew_run_with_boundary_coverage() -> None:
 
 
 def test_instrument__last_run_id_matches_every_emitted_events_run_id() -> None:
-    """TRZ-P3-05 needs a public way to learn which run_id a completed
+    """Callers need a public way to learn which run_id a completed
     ``.kickoff()`` call used (to archive it to the demo corpus index) —
     ``run_scope``'s run_id is otherwise only readable *during* the call,
     via a contextvar that resets the moment ``.kickoff()`` returns."""
@@ -208,8 +208,8 @@ def test_instrument__last_run_id_matches_every_emitted_events_run_id() -> None:
 
 
 def test_instrument__tags_are_recorded_on_run_started() -> None:
-    """TRZ-P5-01: the chaos harness tags ground truth (injected_failure)
-    on the run — instrument() must pass it through verbatim."""
+    """The chaos harness tags ground truth (injected_failure) on the run —
+    instrument() must pass it through verbatim."""
     context_init(project="toy-crew-test")
     shipper = _FakeShipper()
     recorder = Recorder(shipper=shipper)
@@ -430,9 +430,9 @@ def _searching_crew(tool: Any) -> Crew:
 
 
 def test_instrument__policy_denied_tool_call_never_actually_executes() -> None:
-    """TRZ-P6-04's DoD for CrewAI: the denied tool's body never runs, and
-    PolicyDenied reaches the caller even though CrewAI itself catches tool
-    exceptions and only reports them to the agent."""
+    """The denied tool's body never runs, and PolicyDenied reaches the caller
+    even though CrewAI itself catches tool exceptions and only reports them to
+    the agent."""
     context_init(project="toy-crew-test")
     shipper = _FakeShipper()
     counting = _CountingTool()

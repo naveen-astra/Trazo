@@ -1,8 +1,8 @@
-"""Ingest API: POST /v1/ingest/events, POST /v1/ingest/blobs (API_SPEC.md).
+"""Ingest API: POST /v1/ingest/events, POST /v1/ingest/blobs.
 
 Batch-first, partial-accept: a batch that's part-valid still gets a 202
 with per-index rejection reasons — the SDK re-ships rejects to its own
-spool rather than the API retrying anything (API_SPEC.md "Ingest").
+spool rather than the API retrying anything.
 """
 
 from __future__ import annotations

@@ -1,14 +1,13 @@
 # policies/
 
-OPA policy bundles (TRZ-P6-01/02). Decision semantics are specified in
-API_SPEC.md (policy endpoint) and ADR-006.
+OPA policy bundles. See
+[Policies](../docs/policies.md) for how decisions work.
 
 ```
 policies/
 ├── trazo/            # runtime policies -- mounted read-only into the OPA
 │                        sidecar by deploy/docker-compose.yml (there is
-│                        deliberately no runtime policy-upload endpoint,
-│                        ARCHITECTURE §5)
+│                        deliberately no runtime policy-upload endpoint)
 └── tests/trazo/      # opa test files, kept out of the runtime mount so
                          the served data.trazo.decision document never
                          carries test-only helper rules/fixtures
@@ -27,5 +26,5 @@ lets multiple policy files coexist without one overwriting another's
 verdict.
 
 Run the suite locally: `opa test policies/trazo policies/tests/trazo`
-(wired into CI, TRZ-P6-01). No live OPA server needed — `opa test`
+(CI runs it too). No live OPA server needed — `opa test`
 compiles and evaluates entirely offline.

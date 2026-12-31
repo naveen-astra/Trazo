@@ -1,18 +1,15 @@
-"""Local vector memory for the research-assistant demo (TRZ-P3-02).
+"""Local vector memory for the research-assistant demo.
 
-Real chromadb (per TASKS/PHASE_3.md's "vector memory (chroma local)"), but
-with a small custom embedding function instead of chromadb's default: the
-default downloads a ~79MB ONNX model from HuggingFace on first use, which
-makes the demo fail (or hang) with no network access — exactly the
-"CI runs demos with zero API cost" constraint TRZ-P3-04 sets for the
-whole corpus. ``_HashEmbedding`` is a deterministic bag-of-words hash into
-a fixed-size vector: no network, no model weights, same text always maps
-to the same vector (good for reproducible traces too).
+Real chromadb, but with a small custom embedding function instead of chromadb's
+default: the default downloads a ~79MB ONNX model from HuggingFace on first
+use, which makes the demo fail (or hang) with no network access.
+``_HashEmbedding`` is a deterministic bag-of-words hash into a fixed-size
+vector: no network, no model weights, same text always maps to the same vector
+(good for reproducible traces too).
 
 Only ``query``/``save`` are exported for node code to call — both go
 through the SDK's public ``trace_memory_read``/``trace_memory_write``
-escape hatch (IMPLEMENTATION_PLAN.md's lane table: demos use the SDK's
-public API only, never ``trazo.core`` directly).
+decorators (demos use the public API only, never ``trazo.core`` directly).
 """
 
 from __future__ import annotations

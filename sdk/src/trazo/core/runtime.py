@@ -1,4 +1,4 @@
-"""Process-wide SDK runtime (TRZ-P2-03): the singleton Recorder — and the
+"""Process-wide SDK runtime: the singleton Recorder — and the
 Shipper/DiskSpool it owns — constructed once by ``trazo.init()``.
 
 Kept separate from ``trazo.core.context`` (which owns config + contextvars
@@ -52,8 +52,8 @@ def get_recorder() -> Recorder:
 def init_policy_hook(
     *, endpoint: str, api_key: str, client: httpx.Client | None = None
 ) -> PolicyHook:
-    """Build and install the process-wide PolicyHook (TRZ-P6-04). ``client``
-    is a test-only injection point; production callers never set it."""
+    """Build and install the process-wide PolicyHook. ``client`` is a test-only
+    injection point; production callers never set it."""
     global _policy_hook
     _policy_hook = PolicyHook(endpoint=endpoint, api_key=api_key, client=client)
     return _policy_hook
@@ -66,26 +66,22 @@ def get_policy_hook() -> PolicyHook:
 
 
 def try_get_policy_hook() -> PolicyHook | None:
-    """``get_policy_hook()``, tolerant of ``trazo.init()`` never having
-    been called — every adapter/decorator call site that governs an
-    action needs this same tolerance (tests that construct things with
-    an explicit ``recorder=`` override and no ``trazo.init()`` call at
-    all must not break for a feature, TRZ-P6-04, that's a no-op by
-    default anyway — ``PolicyHook``'s own default mode is ``off``)."""
+    """``get_policy_hook()``, tolerant of ``trazo.init()`` never having been
+    called — every adapter/decorator call site that governs an action needs
+    this same tolerance (tests that construct things with an explicit
+    ``recorder=`` override and no ``trazo.init()`` call at all must not break
+    for a feature that's a no-op by default anyway — ``PolicyHook``'s own
+    default mode is ``off``)."""
     try:
         return get_policy_hook()
     except NotInitializedError:
         return None
 
 
-def is_initialized() -> bool:
-    return _recorder is not None
-
-
 @contextmanager
 def replay_recorder_scope(recorder: Recorder) -> Iterator[None]:
     """Temporarily install ``recorder`` as the process-wide recorder,
-    restoring whatever was installed before on exit (TRZ-P4-05) — used by
+    restoring whatever was installed before on exit — used by
     ``trazo.replay`` so running a replay session never permanently
     clobbers a real ``trazo.init()``'d RECORD-mode recorder, if one
     exists in this process."""

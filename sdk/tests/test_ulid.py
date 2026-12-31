@@ -1,4 +1,4 @@
-"""Unit tests for trazo.core.ulid (TRZ-P2-01)."""
+"""Unit tests for trazo.core.ulid."""
 
 from __future__ import annotations
 
@@ -9,22 +9,29 @@ from trazo.core.ulid import (
     new_run_id,
     new_step_id,
     new_ulid,
-    ulid_timestamp_ms,
 )
 
-_CROCKFORD_CHARS = set("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
+_CROCKFORD_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+
+def _timestamp_ms(ulid: str) -> int:
+    """The creation time held in a ULID's first ten characters."""
+    value = 0
+    for char in ulid[:10]:
+        value = value * 32 + _CROCKFORD_ALPHABET.index(char)
+    return value
 
 
 def test_ulid__has_correct_length_and_alphabet() -> None:
     ulid = new_ulid()
     assert len(ulid) == 26
-    assert set(ulid) <= _CROCKFORD_CHARS
+    assert set(ulid) <= set(_CROCKFORD_ALPHABET)
 
 
 def test_ulid__timestamp_round_trips() -> None:
     ts = 1_700_000_000_123
     ulid = new_ulid(timestamp_ms=ts)
-    assert ulid_timestamp_ms(ulid) == ts
+    assert _timestamp_ms(ulid) == ts
 
 
 def test_ulid__sorts_lexically_by_creation_time() -> None:
@@ -41,14 +48,13 @@ def test_ulid__two_calls_at_same_timestamp_differ() -> None:
 
 
 def test_ulid__is_monotonic_within_one_millisecond() -> None:
-    """Real bug this pins (TRZ-P5-01): with a fresh random per id, ids
-    minted in the same millisecond sorted *randomly*, so "sortable by
-    creation time" only held at millisecond granularity. An instrumented
-    agent emits dozens of events per millisecond, which showed up as a
-    run's events shuffled in the Traces feed — and, more seriously, the
-    live firehose pages with ``WHERE event_id > cursor``, so an event
-    whose id sorted below an already-passed cursor was dropped from the
-    stream for good.
+    """Real bug this pins: with a fresh random per id, ids minted in the same
+    millisecond sorted *randomly*, so "sortable by creation time" only held at
+    millisecond granularity. An instrumented agent emits dozens of events per
+    millisecond, which showed up as a run's events shuffled in the Traces feed
+    — and, more seriously, the live firehose pages with ``WHERE event_id >
+    cursor``, so an event whose id sorted below an already-passed cursor was
+    dropped from the stream for good.
     """
     ts = 1_700_000_000_000
     ulids = [new_ulid(timestamp_ms=ts) for _ in range(500)]
@@ -118,4 +124,4 @@ def test_ulid__stays_monotonic_when_the_clock_reads_earlier(
     second = new_ulid()
 
     assert second > first
-    assert ulid_timestamp_ms(second) == ulid_timestamp_ms(first)
+    assert _timestamp_ms(second) == _timestamp_ms(first)

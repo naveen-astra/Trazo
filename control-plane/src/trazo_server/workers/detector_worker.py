@@ -1,5 +1,4 @@
-"""Detector worker: bus consumer -> per-run RunWindow -> Detector dispatch
-(TRZ-P5-03, AI_DEBUGGER.md §2).
+"""Detector worker: bus consumer -> per-run RunWindow -> Detector dispatch.
 
 Same consumer-group shape as ``store_worker.py`` (its own separate group
 on the same ``EVENTS_STREAM`` — Redis Streams lets multiple independent
@@ -11,12 +10,9 @@ Turning a ``Detection`` into a persisted, streamed ``detection.raised``
 event is deliberately *not* this module's job: unlike ``policy.decision``
 (recorded client-side, by the SDK's own recorder, using the same per-run
 seq counter every other event uses), a detection is discovered
-server-side — this worker has no access to that seq counter, and
-minting one safely needs a store-side reservation this task doesn't add
-(TRZ-P5-06 owns "detection.raised -> projections", including that). For
-now, every ``Detection`` a detector produces is handed to an injectable
-``on_detection`` callback (default: structured log) — P5-06 replaces the
-default with the real persistence path without touching this worker.
+server-side, and this worker has no access to that seq counter. Every
+``Detection`` is handed to an injectable ``on_detection`` callback instead
+(default: structured log; ``detection_persistence.py`` in the app).
 """
 
 from __future__ import annotations

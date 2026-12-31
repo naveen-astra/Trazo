@@ -1,10 +1,10 @@
-"""``trazo doctor`` — connectivity, spool status, version skew (SDK.md §5).
+"""``trazo doctor`` — connectivity, spool status, version skew.
 
 Three independent checks, each printed with a PASS/WARN/FAIL marker:
 
 - **connectivity**: can we reach the control plane's ``GET /healthz``?
 - **spool**: how many batches are queued in the local disk spool
-  (``trazo.core.spool.DiskSpool``, TRZ-P2-03), for this server and for
+  (``trazo.core.spool.DiskSpool``), for this server and for
   others, and is it full?
 - **version**: does the installed SDK's ``__version__`` match the control
   plane's reported version?

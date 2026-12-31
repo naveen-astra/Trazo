@@ -1,7 +1,7 @@
 """The BlobStore port: content-addressed offload for >32KB payload fields.
 
-Filesystem (FilesystemBlobStore) is the MVP implementation; MinIO is an
-opt-in swap-in behind this same Protocol (ADR-010), not a rewrite.
+Filesystem (FilesystemBlobStore) is the implementation; MinIO is an
+opt-in swap-in behind this same Protocol, not a rewrite.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from typing import Protocol
 
 @dataclass(frozen=True)
 class BlobRef:
-    """Mirrors one row of ``blobs`` (DATABASE.md §2)."""
+    """Mirrors one row of ``blobs``."""
 
     sha256: str
     bytes: int

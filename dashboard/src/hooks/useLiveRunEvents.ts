@@ -12,8 +12,7 @@ export interface LiveRunEventsState {
 
 /** GET /v1/live/runs/{run_id} streams every persisted event for the run
  * from the start, then keeps tailing until run.finished — one mechanism
- * covers both "replay a finished run" and "watch a live run" (TRZ-P2-06's
- * design), so this hook is the single data source for the timeline;
+ * covers both "replay a finished run" and "watch a live run", so this hook is the single data source for the timeline;
  * no separate REST fetch + merge needed. */
 export function useLiveRunEvents(runId: string): LiveRunEventsState {
   const [events, setEvents] = useState<EventOut[]>([]);

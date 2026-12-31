@@ -9,7 +9,7 @@ from typing import Any
 
 @dataclass(frozen=True)
 class RunRow:
-    """One row of ``runs`` (DATABASE.md §2)."""
+    """One row of ``runs``."""
 
     run_id: str
     project_id: str
@@ -23,9 +23,9 @@ class RunRow:
 
 @dataclass(frozen=True)
 class EventRow:
-    """One row of ``events`` (DATABASE.md §2); identity is (run_id, seq,
-    sub_seq). ``sub_seq`` is 0 for every SDK event and 1, 2, ... for a
-    server event attached after the SDK event at ``seq``."""
+    """One row of ``events``; identity is (run_id, seq, sub_seq). ``sub_seq``
+    is 0 for every SDK event and 1, 2, ... for a server event attached after
+    the SDK event at ``seq``."""
 
     run_id: str
     seq: int
@@ -62,9 +62,8 @@ class AppendedEvent:
 
 @dataclass(frozen=True)
 class DetectionRow:
-    """One row of ``detections`` (DATABASE.md §2) — the query-optimized
-    projection of a ``detection.raised`` event, maintained by the store
-    worker (TRZ-P5-06)."""
+    """One row of ``detections`` — the query-optimized projection of a
+    ``detection.raised`` event, maintained by the store worker."""
 
     detection_id: str
     run_id: str
@@ -77,9 +76,8 @@ class DetectionRow:
 
 @dataclass(frozen=True)
 class PolicyDecisionRow:
-    """One row of ``policy_decisions`` (DATABASE.md §2) — the query-
-    optimized projection of a ``policy.decision`` event, maintained by
-    the store worker (TRZ-P6-05)."""
+    """One row of ``policy_decisions`` — the query- optimized projection of a
+    ``policy.decision`` event, maintained by the store worker."""
 
     decision_id: str
     run_id: str

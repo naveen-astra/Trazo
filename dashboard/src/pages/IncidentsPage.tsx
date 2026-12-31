@@ -11,9 +11,8 @@ import { useFilters } from "../lib/filters";
 import { plural } from "../lib/format";
 import { severityTone } from "../lib/runStatus";
 
-// The known detector set (EVENTS.md's detection.raised.detector enum) —
-// drift is listed there but has no implementation yet, so it will simply
-// never match anything, same as any other detector with zero detections.
+// The known detector set (the detection.raised schema's enum). Drift only appears when the optional
+// judge model is switched on.
 const DETECTOR_OPTIONS = ["loop", "budget", "thrash", "drift"];
 const SEVERITY_OPTIONS = [
   { value: "", label: "All" },

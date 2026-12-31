@@ -1,4 +1,4 @@
-"""Unit tests for trazo.core.bundle_loader (TRZ-P4-01)."""
+"""Unit tests for trazo.core.bundle_loader."""
 
 from __future__ import annotations
 

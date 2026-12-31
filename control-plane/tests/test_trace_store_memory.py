@@ -1,5 +1,5 @@
-"""Unit tests for InMemoryTraceStore — proves TRZ-P1-04's upsert DoD:
-upsert on (run_id, seq) is idempotent, and run rollups update in place.
+"""Unit tests for InMemoryTraceStore — proves that upsert on (run_id, seq) is
+idempotent, and run rollups update in place.
 """
 
 from __future__ import annotations
@@ -152,10 +152,10 @@ async def test_trace_store__list_runs_filters_by_project_and_status() -> None:
 
 
 async def test_trace_store__list_runs_keyset_pagination_stable_under_insert() -> None:
-    """TRZ-P1-07 DoD: a page fetched via ``before`` must be unaffected by a
-    run inserted after the cursor was issued — the classic OFFSET failure
-    mode (new row shifts everything, causing a skip or a duplicate) must
-    not happen with keyset pagination."""
+    """A page fetched via ``before`` must be unaffected by a run inserted after
+    the cursor was issued — the classic OFFSET failure mode (new row shifts
+    everything, causing a skip or a duplicate) must not happen with keyset
+    pagination."""
     store = InMemoryTraceStore()
     base = _NOW
     for i in range(1, 5):  # run_1..run_4, ascending start time

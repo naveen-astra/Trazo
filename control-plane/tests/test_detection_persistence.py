@@ -1,4 +1,4 @@
-"""Unit tests for PersistDetection (TRZ-P5-06)."""
+"""Unit tests for PersistDetection."""
 
 from __future__ import annotations
 

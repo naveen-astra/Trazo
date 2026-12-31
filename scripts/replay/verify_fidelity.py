@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Replay integration check (TRZ-P4-08): runs one demo for real (fixture
-mode, unreachable endpoint — Shipper spools instead of failing), converts
-its spool straight into a replay bundle (``benchmark/fidelity/
-spool_to_bundle.py`` — no control plane, no Docker needed), replays it,
-and asserts zero divergence + full fidelity.
+"""Replay integration check: runs one demo for real (fixture mode, unreachable
+endpoint — Shipper spools instead of failing), converts its spool straight into
+a replay bundle (``benchmark/fidelity/ spool_to_bundle.py`` — no control plane,
+no Docker needed), replays it, and asserts zero divergence + full fidelity.
 
 This is what actually proves the replay engine works against both real
 framework adapters end to end, not just the Substituter's own unit

@@ -1,11 +1,10 @@
 """The TraceStore port: upsert events, maintain the run rollup, read both back.
 
-Postgres (PostgresTraceStore) is the MVP implementation (ADR-003); an
-in-memory fake (InMemoryTraceStore) implements the same Protocol for unit
-tests. The query API (TRZ-P1-07) builds keyset pagination on top of
-``list_runs``'s ``before`` param and ``get_events``'s ``after_seq`` param —
-both are stable under concurrent inserts because they seek from an exact
-row identity, never an OFFSET.
+Postgres (PostgresTraceStore) is the implementation; an in-memory fake
+(InMemoryTraceStore) implements the same Protocol for unit tests. The query API
+builds keyset pagination on top of ``list_runs``'s ``before`` param and
+``get_events``'s ``after_seq`` param — both are stable under concurrent inserts
+because they seek from an exact row identity, never an OFFSET.
 """
 
 from __future__ import annotations
@@ -164,14 +163,13 @@ class TraceStore(Protocol):
         (``detection.raised``, ``policy.decision``).
 
         The SDK numbers its own events, in the agent's process, with no
-        coordination with the server (EVENTS.md §1: seq is "assigned by
-        SDK"). So a server event must never take a ``seq`` of its own: the
-        SDK may already have used that number for an event still in flight,
-        and whichever landed second would overwrite the other. Instead the
-        event attaches to the SDK event it follows -- ``after_seq``, or the
-        latest persisted SDK event when that is None -- and takes the next
-        free ``sub_seq`` (1, 2, ...) under it. SDK events are always
-        ``sub_seq = 0``, so the two can never address the same row.
+        coordination with the server. So a server event must never take a
+        ``seq`` of its own: the SDK may already have used that number for an
+        event still in flight, and whichever landed second would overwrite the
+        other. Instead the event attaches to the SDK event it follows --
+        ``after_seq``, or the latest persisted SDK event when that is None --
+        and takes the next free ``sub_seq`` (1, 2, ...) under it. SDK events
+        are always ``sub_seq = 0``, so the two can never address the same row.
 
         Creates a placeholder ``runs`` row if ``run.started`` has not been
         persisted yet (``events.run_id`` is a foreign key); ``run.started``

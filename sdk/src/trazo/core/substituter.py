@@ -1,14 +1,12 @@
-"""The Substituter: replay-time boundary matching (TRZ-P4-02,
-REPLAY_ENGINE.md §2).
+"""The Substituter: replay-time boundary matching.
 
 Maintains one pending-index queue per event kind (seeded from the loaded
 ``ReplayBundle``, in seq order). For each live boundary call:
 
 1. Compute the live fingerprint from the live inputs — the *same*
    ``trazo.core.fingerprint`` code recording used, so a byte-identical
-   input always produces a byte-identical fingerprint (AGENTS.md's "one
-   fingerprint implementation" rule is exactly what makes this matching
-   possible at all).
+   input always produces a byte-identical fingerprint. That is
+   what makes this matching possible at all.
 2. **Exact match**: the front of the pending queue has the same
    fingerprint — the normal case. Consume it, advance.
 3. **Lookahead match**: one of the next ``LOOKAHEAD`` pending entries
@@ -33,10 +31,9 @@ if TYPE_CHECKING:
 
 LOOKAHEAD = 3
 
-# EVENTS.md §2.3: the fields each fingerprinted kind's payload carries as
-# *input* — everything else in a recorded event's payload is the result
-# a live call would have produced, and is exactly what a substituted
-# boundary call must hand back.
+# The fields each fingerprinted kind's payload carries as *input* — everything
+# else in a recorded event's payload is the result a live call would have
+# produced, and is exactly what a substituted boundary call must hand back.
 _INPUT_FIELDS_BY_KIND: dict[str, frozenset[str]] = {
     "llm.call": frozenset({"provider", "model", "params", "messages_in"}),
     "tool.call": frozenset({"tool_name", "args", "side_effect_class"}),
@@ -92,10 +89,9 @@ def _caused_by(error: BaseException, failures: list[Exception]) -> bool:
 
 
 class Substituter:
-    """One per replay session (REPLAY_ENGINE.md §4's ``replay.load()``).
-    ``mode="strict"`` raises ``ReplayDivergence`` on the first mismatch;
-    ``mode="lenient"`` records it and returns the recorded-at-cursor
-    result anyway, continuing (REPLAY_ENGINE.md §3)."""
+    """One per replay session (``replay.load()``). ``mode="strict"`` raises
+    ``ReplayDivergence`` on the first mismatch; ``mode="lenient"`` records it
+    and returns the recorded-at-cursor result anyway, continuing."""
 
     def __init__(
         self,
@@ -193,11 +189,11 @@ class Substituter:
         return self._pending[kind]
 
     def check_step(self, kind: str, payload: dict[str, Any]) -> None:
-        """Compare a live step.started/step.finished's state hash against
-        the bundle's recorded value at the same ordinal position, feeding
-        ``report.state_fidelity`` (REPLAY_ENGINE.md §5) — separate from
-        boundary fidelity, and not fingerprint-matched at all (steps
-        aren't in ``FINGERPRINTED_KINDS``). A no-op for any other kind."""
+        """Compare a live step.started/step.finished's state hash against the
+        bundle's recorded value at the same ordinal position, feeding
+        ``report.state_fidelity`` — separate from boundary fidelity, and not
+        fingerprint-matched at all (steps aren't in ``FINGERPRINTED_KINDS``). A
+        no-op for any other kind."""
         if kind not in self._step_cursor:
             return
         hash_field = (
@@ -273,10 +269,9 @@ class Substituter:
         if self._mode == "strict":
             raise divergence
 
-        # lenient: fall back to the recorded-at-cursor result and keep
-        # going, per REPLAY_ENGINE.md §3 — but only if there *is* one;
-        # a kind with nothing left (or never recorded at all) has no
-        # fallback, so even lenient mode must raise.
+        # lenient: fall back to the recorded-at-cursor result and keep going —
+        # but only if there *is* one; a kind with nothing left (or never
+        # recorded at all) has no fallback, so even lenient mode must raise.
         if expected is None:
             raise divergence
         pending.pop(0)

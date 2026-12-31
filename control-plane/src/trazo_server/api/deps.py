@@ -45,7 +45,7 @@ def has_valid_session(request: Request) -> bool:
 async def require_api_key(
     request: Request, authorization: Annotated[str | None, Header()] = None
 ) -> None:
-    """Bearer-key auth for ingest/policy endpoints (ADR-009, API_SPEC.md)."""
+    """Bearer-key auth for ingest/policy endpoints."""
     if not _bearer_is_valid(request.app.state.settings, authorization):
         raise ProblemDetailsError(
             status=401,

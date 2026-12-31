@@ -1,4 +1,5 @@
-"""TraceStore and BlobStore ports, their MVP (Postgres/fs) impls, and test fakes."""
+"""TraceStore and BlobStore ports, their Postgres and filesystem impls, and
+test fakes."""
 
 from trazo_server.store.blob_fs import FilesystemBlobStore
 from trazo_server.store.blob_store import BlobRef, BlobStore

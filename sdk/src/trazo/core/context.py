@@ -1,16 +1,14 @@
-"""Run/step execution context and SDK configuration (TRZ-P2-01).
+"""Run/step execution context and SDK configuration.
 
-Contextvars carry run_id, the enclosing step stack, and the current
-agent_id so adapters and the recorder (P2-03) don't thread these through
-every call — they propagate correctly across threads and asyncio tasks
-without extra plumbing (SDK.md §2 "Context (contextvars)").
+Contextvars carry run_id, the enclosing step stack, and the current agent_id so
+adapters and the recorder don't thread these through every call — they
+propagate correctly across threads and asyncio tasks without extra plumbing.
 
 The per-run seq counter is a separate, explicitly shared mutable object
 (not itself a contextvar): a contextvar copied into a new thread/task gets
 an independent *reference*, but that reference points at the same
 _SeqCounter instance, so seq stays a single strictly-increasing sequence
-for the whole run even when multiple threads/tasks touch it concurrently
-(EVENTS.md §1: "seq is strictly increasing per run").
+for the whole run even when multiple threads/tasks touch it concurrently.
 """
 
 from __future__ import annotations
@@ -42,7 +40,7 @@ _config: SdkConfig | None = None
 def init(
     *, project: str, endpoint: str = "http://localhost:8420", api_key: str | None = None
 ) -> None:
-    """Configure the SDK (SDK.md §1). Call once, at process startup.
+    """Configure the SDK. Call once, at process startup.
 
     Calling again replaces the config — last call wins; useful in tests,
     but production code should call this exactly once.
@@ -63,11 +61,11 @@ def get_config() -> SdkConfig:
 
 @contextmanager
 def config_scope(config: SdkConfig) -> Iterator[None]:
-    """Temporarily install ``config``, restoring whatever was there before
-    on exit (TRZ-P4-07) — used by ``trazo.replay`` so a replay session's
-    re-driven adapter code (which calls ``get_config().project`` just
-    like a live run does) works without a real ``trazo.init()`` having
-    been called in this process, and without disturbing one that has."""
+    """Temporarily install ``config``, restoring whatever was there before on
+    exit — used by ``trazo.replay`` so a replay session's re-driven adapter
+    code (which calls ``get_config().project`` just like a live run does) works
+    without a real ``trazo.init()`` having been called in this process, and
+    without disturbing one that has."""
     global _config
     previous = _config
     _config = config
@@ -128,7 +126,7 @@ class RunTotals:
     CrewAI: ``2 + capture.event_count``), so every event kind outside
     that formula went uncounted — ``memory.read``/``memory.write`` made a
     55-event run report 49 in its own rollup while the store held all 55.
-    A formula that has to be revisited whenever EVENTS.md gains a kind is
+    A formula that has to be revisited whenever the schema gains a kind is
     the bug; counting on the one path every event takes cannot drift.
     """
 
@@ -191,11 +189,6 @@ _agent_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 
 def current_run_context() -> RunContext | None:
     return _run_context_var.get()
-
-
-def current_run_id() -> str | None:
-    ctx = current_run_context()
-    return ctx.run_id if ctx is not None else None
 
 
 def current_step_id() -> str | None:

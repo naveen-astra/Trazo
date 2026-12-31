@@ -1,5 +1,5 @@
-"""Unit tests for the CrewAI adapter's memory.read/memory.write mapping
-(TRZ-P3-01), via the public crewai_event_bus surface rather than a live
+"""Unit tests for the CrewAI adapter's memory.read/memory.write mapping,
+via the public crewai_event_bus surface rather than a live
 memory-enabled crew: CrewAI's default memory backend needs a working
 embedder (network access to fetch/run an embedding model), which isn't
 available in this environment — the event *shapes* below are taken

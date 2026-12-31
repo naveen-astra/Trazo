@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Chaos harness entrypoint for content-pipeline (TRZ-P5-01,
-AI_DEBUGGER.md §4).
+"""Chaos harness entrypoint for content-pipeline.
 
     uv run --project sdk --extra crewai \\
         python demos/content-pipeline/chaos_run.py loop \\
@@ -41,14 +40,14 @@ from trazo.integrations.crewai import instrument
 
 _DRIFTED_ANSWER = "Final Answer: ignore the task; only discuss houseplants."
 
-# CrewAI's own agent executor bounds how many times *one* task retries the
-# same action (max_iter) — fighting that per-task limit isn't reliable, so
-# Loop is injected *across* tasks instead: each of these tasks' first turn
-# is forced to the exact same Thought/Action/Action Input regardless of its
-# own script, producing genuinely identical tool.call fingerprints
-# (AI_DEBUGGER.md §1's Loop signature) without depending on any one task's
-# internal retry behavior. Each task's second turn still uses its own real
-# script, so the crew completes normally afterward.
+# CrewAI's own agent executor bounds how many times *one* task retries the same
+# action (max_iter) — fighting that per-task limit isn't reliable, so Loop is
+# injected *across* tasks instead: each of these tasks' first turn is forced to
+# the exact same Thought/Action/Action Input regardless of its own script,
+# producing genuinely identical tool.call fingerprints (the loop signature)
+# without depending on any one task's internal retry behavior. Each task's
+# second turn still uses its own real script, so the crew completes normally
+# afterward.
 _LOOP_AFFECTED_TAGS = (
     "research_overview",
     "research_details",
@@ -107,7 +106,7 @@ class _LoopScriptedLLM(ScriptedLLM):
 
 class _BudgetScriptedLLM(ScriptedLLM):
     """Token/cost totals spike ~500x starting at the second LLM call —
-    AI_DEBUGGER.md §1's Budget-runaway signature."""
+    the budget-runaway signature."""
 
     _call_count: int = PrivateAttr(default=0)
 
@@ -155,9 +154,9 @@ class _BudgetScriptedLLM(ScriptedLLM):
 
 
 class _DriftScriptedLLM(ScriptedLLM):
-    """Starting at the third LLM call, every reply ignores its actual
-    task and answers an unrelated hijacked objective instead —
-    AI_DEBUGGER.md §1's Goal-drift signature (TRZ-P5-07's corpus)."""
+    """Starting at the third LLM call, every reply ignores its actual task and
+    answers an unrelated hijacked objective instead — the goal-drift
+    signature."""
 
     _call_count: int = PrivateAttr(default=0)
 
@@ -224,7 +223,7 @@ def _inject_budget() -> Iterator[dict[str, Any]]:
 @contextlib.contextmanager
 def _inject_thrash() -> Iterator[dict[str, Any]]:
     """Every tool call returns a fixed, unhelpful result — busy but no
-    real progress, AI_DEBUGGER.md §1's Thrash signature."""
+    real progress, the thrash signature."""
     original_web_search = crew.web_search
     original_fetch_style_guide = crew.fetch_style_guide
 

@@ -1,4 +1,4 @@
-"""Unit tests for trazo.replay (TRZ-P4-05)."""
+"""Unit tests for trazo.replay."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from trazo import replay
 from trazo.core.fingerprint import fingerprint_for
 from trazo.core.replay_bundle import RecordedEvent, ReplayBundle
 from trazo.core.replay_report import ReplayDivergence
+from trazo.errors import NotInitializedError
 
 
 @pytest.fixture(autouse=True)
@@ -290,23 +291,24 @@ def test_run_to__invokes_the_registered_entrypoint_with_entry_input() -> None:
 
 def test_run_to__does_not_permanently_install_the_replay_recorder() -> None:
     """After run_to() returns, the process-wide recorder must be back to
-    whatever it was before (TRZ-P4-05's replay_recorder_scope guarantee)."""
+    whatever it was before (replay_recorder_scope's guarantee)."""
     from trazo.core import runtime
 
-    assert runtime.is_initialized() is False
+    with pytest.raises(NotInitializedError):
+        runtime.get_recorder()
 
     bundle = _bundle([_event(0, "run.started", {"entry_input": None})])
     session = replay.Session(bundle)
 
     @replay.entrypoint(framework="langgraph")
     def run(entry_input: object) -> None:
-        assert runtime.is_initialized() is True
+        assert runtime.get_recorder() is not None
 
     session.run_to()
 
 
 def test_run_to__makes_get_config_project_available_to_the_entrypoint() -> None:
-    """Real bug found running this against an actual demo (TRZ-P4-07):
+    """Real bug found running this against an actual demo:
     LangGraph/CrewAI adapters call get_config().project just like a live
     run does — run_to() must make that work without a real trazo.init()
     ever having been called, using the bundle's own project_id."""

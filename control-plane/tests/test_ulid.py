@@ -1,10 +1,10 @@
-"""Unit tests for trazo_server.ulid (TRZ-P5-06)."""
+"""Unit tests for trazo_server.ulid."""
 
 from __future__ import annotations
 
 import pytest
 
-from trazo_server.ulid import new_detection_id, new_event_id, new_ulid
+from trazo_server.ulid import new_event_id, new_fork_id, new_ulid
 
 _CROCKFORD_CHARS = set("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
 
@@ -51,7 +51,7 @@ def test_ulid__real_clock_generation_is_monotonic() -> None:
 
 def test_ulid__prefixed_helpers_use_the_documented_prefixes() -> None:
     assert new_event_id().startswith("evt_")
-    assert new_detection_id().startswith("det_")
+    assert new_fork_id().startswith("fork_")
 
 
 def test_ulid__stays_monotonic_when_the_clock_reads_earlier(

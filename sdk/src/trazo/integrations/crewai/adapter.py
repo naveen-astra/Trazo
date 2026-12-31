@@ -1,4 +1,4 @@
-"""CrewAI adapter: ``instrument(crew)`` (TRZ-P3-01).
+"""CrewAI adapter: ``instrument(crew)``.
 
 Wraps a CrewAI ``Crew`` so run/step lifecycle events and LLM/tool/memory/
 delegation boundaries are captured through Recorder. See ``listener.py``'s
@@ -10,17 +10,16 @@ any CrewAI event (there's no single "kickoff" event pair as clean as
 LangGraph's node middleware) — this wraps ``Crew.kickoff()`` directly,
 same shape as ``InstrumentedGraph.invoke()``.
 
-Policy enforcement (TRZ-P6-04) governs each tool on the crew's agents and
-tasks: for the duration of ``kickoff()`` every tool's body is replaced by a
-wrapper (``tool_bodies.py``) that calls ``PolicyHook.check()`` first, so a denied
-call never reaches the tool's body. CrewAI catches tool exceptions and hands
-them back to the agent as text, so a ``PolicyDenied`` raised in the wrapper
-would otherwise vanish; the adapter records it and re-raises it from
-``kickoff()`` once the crew stops, matching the LangGraph adapter's contract
-that ``PolicyDenied`` propagates to the caller.
+Policy enforcement governs each tool on the crew's agents and tasks: for the
+duration of ``kickoff()`` every tool's body is replaced by a wrapper
+(``tool_bodies.py``) that calls ``PolicyHook.check()`` first, so a denied call
+never reaches the tool's body. CrewAI catches tool exceptions and hands them
+back to the agent as text, so a ``PolicyDenied`` raised in the wrapper would
+otherwise vanish; the adapter records it and re-raises it from ``kickoff()``
+once the crew stops, matching the LangGraph adapter's contract that
+``PolicyDenied`` propagates to the caller.
 
-``Process.sequential`` (TASKS/PHASE_3.md's toy-crew boundary-coverage
-audit) and ``Process.hierarchical`` are covered by tests; the manager's
+``Process.sequential`` and ``Process.hierarchical`` are covered by tests; the manager's
 and the workers' model calls are all recorded and delegation is one
 ``agent.message``. ``Process.consensual`` is not exercised.
 """
@@ -226,12 +225,12 @@ def instrument(
     policy_hook: PolicyHook | None = None,
     tags: dict[str, Any] | None = None,
 ) -> InstrumentedCrew:
-    """SDK.md §1: ``traced_crew = instrument(crew)``.
+    """``traced_crew = instrument(crew)``.
 
     ``crew`` is a CrewAI ``Crew`` instance. ``recorder``/``policy_hook``
     are test-only injection points; production callers rely on the
     process-wide ones installed by ``trazo.init()``. ``tags`` is recorded verbatim on
     ``run.started`` (e.g. the chaos harness's ``injected_failure`` ground
-    truth, TRZ-P5-01).
+    truth).
     """
     return InstrumentedCrew(crew, recorder=recorder, policy_hook=policy_hook, tags=tags)

@@ -1,11 +1,11 @@
 """Integration test for HttpOpaClient against a real, locally-spawned OPA
-process serving the actual policies/trazo bundle (TRZ-P6-01/03).
+process serving the actual policies/trazo bundle.
 
 Skipped automatically when no `opa` binary is on PATH (same "self-skip
 gracefully" convention as test_trace_store_postgres.py) -- CI's `opa`
 job installs one (ci.yml), and this repo's own bundle was verified
 against that exact pinned version (0.70.0) while building it (see
-policies/README.md and the TRZ-P6-01 commit history).
+policies/README.md).
 """
 
 from __future__ import annotations
@@ -115,8 +115,8 @@ async def test_evaluate__denies_a_blocklisted_tool(opa_base_url: str) -> None:
 async def test_evaluate__real_round_trip_stays_within_the_150ms_latency_budget(
     opa_base_url: str,
 ) -> None:
-    """TRZ-P6-03's DoD: "Latency budget asserted in integration test" --
-    a real HTTP round trip to a real OPA process, not a mock."""
+    """The latency budget holds over a real HTTP round trip to a real OPA
+    process, not a mock."""
     client = HttpOpaClient(base_url=opa_base_url)
 
     start = time.perf_counter()

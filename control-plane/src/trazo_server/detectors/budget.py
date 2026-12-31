@@ -1,4 +1,4 @@
-"""BudgetDetector (TRZ-P5-04, AI_DEBUGGER.md §1-2).
+"""BudgetDetector.
 
 Two independent signatures, either one sufficient:
 
@@ -10,11 +10,11 @@ Two independent signatures, either one sufficient:
 
 Config: ``TRAZO_DETECT_BUDGET_MAX_COST_USD`` (default 1.0),
 ``TRAZO_DETECT_BUDGET_MAX_TOKENS`` (default 100000),
-``TRAZO_DETECT_BUDGET_VELOCITY_MULTIPLIER`` (default 3.0) — starting
-points (AI_DEBUGGER.md §2), tuned against the injected-failure corpus in
-TRZ-P5-05. Velocity needs at least ``min_samples_for_velocity`` prior
-calls (default 2) before it judges anything, so it never fires on a
-run's first call for lack of a trailing mean to compare against.
+``TRAZO_DETECT_BUDGET_VELOCITY_MULTIPLIER`` (default 3.0) — starting points,
+tuned against the injected-failure corpus. Velocity needs at least
+``min_samples_for_velocity`` prior calls (default 2) before it judges anything,
+so it never fires on a run's first call for lack of a trailing mean to compare
+against.
 """
 
 from __future__ import annotations

@@ -12,15 +12,13 @@ import { compareEvents } from "./eventOrder";
 // step_id join silently leaves every node's call list empty. Positional
 // attribution also matches how a reader scans a timeline anyway.
 
-export const BOUNDARY_KINDS = [
+const BOUNDARY_SET = new Set<string>([
   "llm.call",
   "tool.call",
   "memory.read",
   "memory.write",
   "human.checkpoint",
-] as const;
-
-const BOUNDARY_SET = new Set<string>(BOUNDARY_KINDS);
+]);
 
 export interface StepNode {
   key: string;
@@ -104,13 +102,4 @@ export function stepStatus(node: StepNode): string {
   if (!node.finished) return "running";
   const status = (node.finished.payload as { status?: unknown }).status;
   return typeof status === "string" ? status : "ok";
-}
-
-/** Per-kind counts for a node's mini composition bar. */
-export function boundaryMix(node: StepNode): { kind: string; count: number }[] {
-  const counts = new Map<string, number>();
-  for (const event of node.boundaries) {
-    counts.set(event.kind, (counts.get(event.kind) ?? 0) + 1);
-  }
-  return [...counts.entries()].map(([kind, count]) => ({ kind, count }));
 }

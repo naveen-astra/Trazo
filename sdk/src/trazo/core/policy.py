@@ -1,5 +1,4 @@
-"""PolicyHook: synchronous pre-action governance check (TRZ-P6-04,
-ADR-006, SDK.md §4).
+"""PolicyHook: synchronous pre-action governance check.
 
 The adapter calls ``PolicyHook.check(...)`` immediately before executing
 any governed action. This module owns the "which actions are governed"
@@ -8,28 +7,26 @@ extendable via ``TRAZO_POLICY_SCOPE``) so an adapter can call ``check()``
 unconditionally on every tool.call and let this decide whether there's
 anything to do.
 
-A deny/escalate decision in ``enforce`` mode raises ``PolicyDenied``,
-which the caller MUST let propagate uncaught — that is what makes "the
-blocked call never executes" true; catching and swallowing it here
-would silently defeat governance (AGENTS.md: the SDK's only two
-during-a-run exceptions are ``PolicyDenied`` and ``ReplayDivergence``).
+A deny/escalate decision in ``enforce`` mode raises ``PolicyDenied``, which the
+caller MUST let propagate uncaught — that is what makes "the blocked call never
+executes" true; catching and swallowing it here would silently defeat
+governance (the SDK's only two during-a-run exceptions are ``PolicyDenied`` and
+``ReplayDivergence``).
 
-Holds one ``httpx.Client`` for its entire lifetime rather than opening
-one per ``check()`` call — the control-plane side of this feature
-(TRZ-P6-03's ``HttpOpaClient``) measured a fresh ``httpx.Client``/
-``AsyncClient`` costing ~180ms in construction/teardown alone on this
-stack, which would blow the 150ms budget on every single governed
-action if this made the same mistake. Call ``close()`` on shutdown
-(``trazo.shutdown()`` does this).
+Holds one ``httpx.Client`` for its entire lifetime rather than opening one per
+``check()`` call — the control-plane side of this feature (``HttpOpaClient``)
+measured a fresh ``httpx.Client``/ ``AsyncClient`` costing ~180ms in
+construction/teardown alone on this stack, which would blow the 150ms budget on
+every single governed action if this made the same mistake. Call ``close()`` on
+shutdown (``trazo.shutdown()`` does this).
 
-``run_context.active_detections`` is always sent empty: the SDK has no
-current mechanism to learn which detections the control plane has
-raised for this run (detections are discovered server-side, TRZ-P5-06,
-with no push channel back to the SDK) — the active-detection-gate
-policy (TRZ-P6-02) can't fire through the SDK's own policy calls yet.
-Flagged here rather than silently pretended-away; wiring that up is a
-follow-on (the SDK would need to poll or subscribe to its own run's
-detections before each governed call).
+``run_context.active_detections`` is always sent empty: the SDK has no current
+mechanism to learn which detections the control plane has raised for this run
+(detections are discovered server-side, with no push channel back to the SDK) —
+the active-detection-gate policy can't fire through the SDK's own policy calls
+yet. Flagged here rather than silently pretended-away; wiring that up is a
+follow-on (the SDK would need to poll or subscribe to its own run's detections
+before each governed call).
 """
 
 from __future__ import annotations
@@ -141,7 +138,7 @@ class PolicyHook:
         """No-op in ``off`` mode or outside the governed scope. Raises
         ``PolicyDenied`` on a deny/escalate decision while in ``enforce``
         mode — never in ``observe`` (which still evaluates and records,
-        per ADR-006, just never blocks)."""
+        just never blocks)."""
         if self.mode is PolicyMode.OFF:
             return
         if side_effect_class not in self._governed:
@@ -224,10 +221,10 @@ class PolicyHook:
         )
 
     def _fail_decision(self, exc: Exception) -> tuple[str, str, list[str]]:
-        """TRAZO_POLICY_FAIL governs behavior when the control plane's
-        policy endpoint is unreachable or times out (ADR-006) — the
-        control plane's own OPA-unreachable case is a separate concern
-        (a 503 the SDK sees as exactly this kind of failure)."""
+        """TRAZO_POLICY_FAIL governs behavior when the control plane's policy
+        endpoint is unreachable or times out — the control plane's own
+        OPA-unreachable case is a separate concern (a 503 the SDK sees as
+        exactly this kind of failure)."""
         if self.fail is PolicyFail.CLOSED:
             log.warning("policy.fail_closed", error=str(exc))
             return "deny", "fail-closed", [f"policy endpoint unreachable: {exc}"]

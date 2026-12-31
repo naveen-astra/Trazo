@@ -1,4 +1,4 @@
-"""Environment-driven settings for the control plane (ARCHITECTURE section 6).
+"""Environment-driven settings for the control plane.
 
 Every option has a ``TRAZO_``-prefixed env var, a documented default, and an
 entry in ``deploy/.env.example``. Precedence: explicit kwargs > env > defaults.
@@ -58,14 +58,13 @@ class Settings(BaseSettings):
     forwarded_allow_ips: str = "127.0.0.1"
     # Store worker: a 'running' run whose started_at is older than this
     # never got a run.finished — mark it 'stale' rather than leaving it
-    # running forever (DATABASE.md §2 runs.status).
+    # running forever.
     stale_run_ttl_hours: int = 6
-    # Feature flag (IMPLEMENTATION_PLAN.md §6): the store worker runs
-    # in-process with the API (ARCHITECTURE.md §2.1), started from the app
-    # lifespan. On by default for real deployment; tests that don't have a
-    # real Redis/Postgres to poll set this False.
+    # Feature flag: the store worker runs in-process with the API, started from
+    # the app lifespan. On by default for real deployment; tests that don't
+    # have a real Redis/Postgres to poll set this False.
     feature_store_worker: bool = True
-    # Feature flag (TRZ-P5-03/06): the detector worker, same in-process
+    # Feature flag: the detector worker, same in-process
     # background-task shape as the store worker above. On by default;
     # tests without a real Redis/Postgres to poll set this False.
     feature_detector_worker: bool = True
@@ -85,16 +84,15 @@ class Settings(BaseSettings):
     drift_every_n_llm_calls: int = 2
     drift_confirmations: int = 2
     drift_timeout_seconds: float = 30.0
-    # structlog output format (ARCHITECTURE.md §8): JSON in prod/containers,
-    # human-readable console renderer for local dev.
+    # structlog output format: JSON in prod/containers, human-readable console
+    # renderer for local dev.
     log_json: bool = True
-    # CORS origins the dashboard is served from, comma-separated ("*" for
-    # any). Query/dashboard endpoints are already documented as
-    # unauthenticated-by-default, intended for localhost/trusted-network
-    # only (ARCHITECTURE.md §5, ADR-009) -- CORS here controls which
-    # *browser* origins may read them, not whether the API itself is
-    # protected, and ingest/policy stay key-gated regardless of this
-    # setting. Defaults permissive to match that already-documented
+    # CORS origins the dashboard is served from, comma-separated ("*" for any).
+    # Query/dashboard endpoints are already documented as
+    # unauthenticated-by-default, intended for localhost/trusted-network only
+    # -- CORS here controls which *browser* origins may read them, not whether
+    # the API itself is protected, and ingest/policy stay key-gated regardless
+    # of this setting. Defaults permissive to match that already-documented
     # posture and because the dashboard's own port is user-configurable
     # (deploy/.env's DASHBOARD_PORT), so no single origin is a safe
     # non-permissive default without knowing it in advance. Production must

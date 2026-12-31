@@ -1,25 +1,25 @@
-"""Real-agent overhead benchmark (TRZ-P2-09): the toy LangGraph agent
+"""Real-agent overhead benchmark: the toy LangGraph agent
 (``tests/agents/research_assistant.py``) run instrumented (via
-``instrument()``, TRZ-P2-04) vs bare, with simulated per-call latency so
-the SDK's fixed per-call overhead is measured as a fraction of a call cost
-that looks like production — not the nanosecond-scale trivial function in
-``benchmark/overhead.py`` (that harness's own docstring makes the same
-point: a truly trivial baseline exaggerates the ratio).
+``instrument()``) vs bare, with simulated per-call latency so the SDK's fixed
+per-call overhead is measured as a fraction of a call cost that looks like
+production — not the nanosecond-scale trivial function in
+``benchmark/overhead.py`` (that harness's own docstring makes the same point: a
+truly trivial baseline exaggerates the ratio).
 
-Asserts the ARCHITECTURE.md §2 budget: SDK overhead <= 10% wall-clock.
-Wired into the nightly workflow (.github/workflows/nightly.yml) — ``main``
-exits non-zero when the budget is blown, which is what turns that job red.
+Asserts the budget: SDK overhead <= 10% wall-clock. Wired into the nightly
+workflow (.github/workflows/nightly.yml) — ``main`` exits non-zero when the
+budget is blown, which is what turns that job red.
 
-``DEFAULT_LATENCY_SECONDS`` (200ms) approximates a fast LLM API call —
-MASTER_PLAN.md's budget is phrased "on demo agents", i.e. against realistic
-call latency, not a worst-case synthetic one. Measurement against this
-harness showed the SDK's fixed per-call cost is a small, roughly constant
-number of milliseconds (context/fingerprint/ULID bookkeeping); at 50ms
-simulated latency that fixed cost is a large enough fraction of the call to
-make the ratio noisy and machine-dependent, occasionally exceeding budget
-on nothing more than scheduler jitter. 200ms gives a stable, still-strict
-measurement, and a warm-up iteration (excluded from timing) absorbs
-first-call import/JIT cost so it doesn't pollute either arm.
+``DEFAULT_LATENCY_SECONDS`` (200ms) approximates a fast LLM API call — the
+budget is meant against realistic call latency, not a worst-case synthetic one.
+Measurement against this harness showed the SDK's fixed per-call cost is a
+small, roughly constant number of milliseconds (context/fingerprint/ULID
+bookkeeping); at 50ms simulated latency that fixed cost is a large enough
+fraction of the call to make the ratio noisy and machine-dependent,
+occasionally exceeding budget on nothing more than scheduler jitter. 200ms
+gives a stable, still-strict measurement, and a warm-up iteration (excluded
+from timing) absorbs first-call import/JIT cost so it doesn't pollute either
+arm.
 
 Run directly: ``uv run python -m benchmark.agent_overhead`` (from ``sdk/``).
 """
@@ -123,10 +123,7 @@ def main() -> int:
     )
     print(f"baseline:     {result.baseline_seconds:.3f}s")
     print(f"instrumented: {result.instrumented_seconds:.3f}s")
-    print(
-        f"overhead:     {result.overhead_ratio:.1%} "
-        f"(budget: {BUDGET_RATIO:.0%}, ARCHITECTURE.md §2)"
-    )
+    print(f"overhead:     {result.overhead_ratio:.1%} (budget: {BUDGET_RATIO:.0%})")
     if result.overhead_ratio > BUDGET_RATIO:
         print("FAIL: overhead budget exceeded", file=sys.stderr)
         return 1

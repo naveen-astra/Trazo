@@ -1,4 +1,4 @@
-"""Ops-endpoint tests for the app factory (TRZ-P0-02/03, TRZ-P1-08)."""
+"""Ops-endpoint tests for the app factory."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -30,7 +30,7 @@ _UNREACHABLE_REDIS_URL = "redis://localhost:1/0"
 def test_app__store_worker_enabled_starts_and_stops_cleanly_without_redis(
     tmp_path: Path,
 ) -> None:
-    """TRZ-P1-06: the in-process worker task must not crash app startup or
+    """The in-process worker task must not crash app startup or
     shutdown even when Redis is unreachable (run_forever catches and logs
     per-iteration errors) — a transient infra hiccup must not take the
     whole control plane down with it."""
@@ -49,9 +49,9 @@ def test_app__store_worker_enabled_starts_and_stops_cleanly_without_redis(
 def test_app__detector_worker_enabled_starts_and_stops_cleanly_without_redis(
     tmp_path: Path,
 ) -> None:
-    """Same DoD as the store-worker case above, for the detector worker
-    (TRZ-P5-06): a transient infra hiccup must not take the whole control
-    plane down with it."""
+    """Same as the store-worker case above, for the detector worker: a
+    transient infra hiccup must not take the whole control plane down with
+    it."""
     settings = Settings(
         feature_store_worker=False,
         feature_detector_worker=True,
@@ -103,21 +103,20 @@ class _RaisingRedis:
 def test_readyz__reports_not_ready_without_live_dependencies(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """TRZ-P1-08: /readyz does real Postgres/Redis checks (ARCHITECTURE
-    §8) — when neither is reachable, both must report 'error' and the
-    endpoint must answer 503, not silently claim ready. Uses fakes that
-    raise rather than an ambiently-unreachable database_url/redis_url:
-    CI's own `python` job env-points Settings' defaults at real service
-    containers for every step, so relying on "nothing's listening" isn't
-    actually true there (or on a dev machine with Postgres/Redis running
-    locally for something else) — this must fail the same way regardless
-    of what else happens to be reachable on the host. Both worker flags
-    are off: this test only cares about the readyz handler's own logic,
-    and a real worker started against CI's live service containers (the
-    handler's own engine/redis_client get monkeypatched below, but a
-    worker builds and uses its own bus/store independently) has separately
-    been observed to make TestClient teardown take 60s+ against GitHub's
-    runners specifically."""
+    """/readyz does real Postgres/Redis checks — when neither is reachable,
+    both must report 'error' and the endpoint must answer 503, not silently
+    claim ready. Uses fakes that raise rather than an ambiently-unreachable
+    database_url/redis_url: CI's own `python` job env-points Settings' defaults
+    at real service containers for every step, so relying on "nothing's
+    listening" isn't actually true there (or on a dev machine with
+    Postgres/Redis running locally for something else) — this must fail the
+    same way regardless of what else happens to be reachable on the host. Both
+    worker flags are off: this test only cares about the readyz handler's own
+    logic, and a real worker started against CI's live service containers (the
+    handler's own engine/redis_client get monkeypatched below, but a worker
+    builds and uses its own bus/store independently) has separately been
+    observed to make TestClient teardown take 60s+ against GitHub's runners
+    specifically."""
     settings = Settings(
         feature_store_worker=False,
         feature_detector_worker=False,
@@ -171,7 +170,7 @@ def test_metrics__exposes_prometheus_text(client: TestClient) -> None:
 def test_metrics__documented_path_serves_directly_without_a_redirect(
     client: TestClient,
 ) -> None:
-    """API_SPEC.md names `GET /metrics`, and that exact path must return
+    """The docs name `GET /metrics`, and that exact path must return
     the exposition itself.
 
     Found by running scripts/smoke/phase1.sh against a live stack: with

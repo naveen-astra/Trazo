@@ -1,4 +1,4 @@
-"""Unit tests for the recorded-completions cassette (TRZ-P3-04)."""
+"""Unit tests for the recorded-completions cassette."""
 
 from __future__ import annotations
 

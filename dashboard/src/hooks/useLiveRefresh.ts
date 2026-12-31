@@ -41,8 +41,8 @@ export interface UseLiveRefreshOptions {
  * invalidates the cached list/aggregate queries whenever events land.
  *
  * This is what makes the dashboard genuinely real-time rather than
- * poll-on-a-timer: the server already streams every persisted event
- * (TRZ-P2-06), so a view re-reads the moment something happens instead
+ * poll-on-a-timer: the server already streams every persisted event,
+ * so a view re-reads the moment something happens instead
  * of up to one interval later. The queries themselves stay ordinary
  * react-query reads — the stream only tells them *when* to refetch, so
  * a dropped connection degrades to "stale until the next manual action"

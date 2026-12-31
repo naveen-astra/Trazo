@@ -1,4 +1,4 @@
-"""ThrashDetector (TRZ-P5-04, AI_DEBUGGER.md §1-2).
+"""ThrashDetector.
 
 Signature: several distinct tool calls made recently, none of which have
 turned up anything the run hasn't already seen, and all of which came
@@ -14,27 +14,23 @@ whether the *calls* repeat could not tell the two apart, and fired on
 every long run in the benchmark corpus -- budget and drift runs included
 (precision 33%); requiring the results to collapse removes those.
 
-AI_DEBUGGER.md §1's literal wording ties "no progress" to step.finished
-state-hash stagnation — the same wording LoopDetector's docstring
-already explains is unworkable (see ``loop.py``), and it's just as
-unworkable here, for the same reason: a real agent's checkpointed state
-almost always carries some monotonically-moving bookkeeping field (an
-iteration counter, a query-in-flight slot), so the *full* state hash
-never repeats even when the run is provably stuck. Confirmed directly
-against the corpus (TRZ-P5-02, TRZ-P5-05): research-assistant's thrash
-injector cycles the planner through the same 3 queries against a
-corrupted tool, never once producing two identical state hashes, yet
-never learning anything new either. "No progress" is measured instead
-by fingerprint novelty on ``tool.call`` events (already sitting in the
-window, no new tracking needed beyond ``RunWindow.recent_tool_fingerprints``):
-once every fingerprint in the second half of the recent window has
-already appeared in the first half, the run has stopped discovering
-anything, regardless of what its bookkeeping state hash says. A window
-where one fingerprint simply dominates (one exact call repeated, plus a
-single stale one-off earlier) is excluded too — that's an exact-repeat
-loop wearing a Thrash costume, not several calls genuinely cycling; it's
-LoopDetector's signature, not this one's (verified against the corpus:
-without this exclusion, every injected-loop run also tripped Thrash).
+"No progress" can't be read off the step.finished state hash, for the reason
+``loop.py`` gives: a real agent's checkpointed state almost always carries some
+monotonically-moving bookkeeping field (an iteration counter, a query-in-flight
+slot), so the *full* state hash never repeats even when the run is provably
+stuck. Confirmed directly against the corpus: research-assistant's thrash
+injector cycles the planner through the same 3 queries against a corrupted
+tool, never once producing two identical state hashes, yet never learning
+anything new either. "No progress" is measured instead by fingerprint novelty
+on ``tool.call`` events (already sitting in the window, no new tracking needed
+beyond ``RunWindow.recent_tool_fingerprints``): once every fingerprint in the
+second half of the recent window has already appeared in the first half, the
+run has stopped discovering anything, regardless of what its bookkeeping state
+hash says. A window where one fingerprint simply dominates (one exact call
+repeated, plus a single stale one-off earlier) is excluded too — that's an
+exact-repeat loop wearing a Thrash costume, not several calls genuinely
+cycling; it's LoopDetector's signature, not this one's (verified against the
+corpus: without this exclusion, every injected-loop run also tripped Thrash).
 
 A short run never fills that six-call window, so stuck agents that give up
 early went unseen (every CrewAI thrash run in the corpus). Until it fills, a
@@ -46,9 +42,8 @@ questions with one answer, and now asking again. Without the repeat, writing
 four files that each return "ok" would qualify.
 
 Config: ``TRAZO_DETECT_THRASH_MIN_DISTINCT_CALLS`` (default 2),
-``TRAZO_DETECT_THRASH_WINDOW_CALLS`` (default 6). AI_DEBUGGER.md §2
-names 4+ distinct *tools* as its starting point; this counts distinct
-*fingerprints* instead (tool name + args), because both demo agents in
+``TRAZO_DETECT_THRASH_WINDOW_CALLS`` (default 6). This counts distinct
+*fingerprints*, not distinct tools (tool name + args), because both demo agents in
 this corpus mostly re-invoke the same one or two tool names with
 different arguments while stuck (a cycling search query, not a
 different tool) — "4+ distinct tool names" could never fire against the

@@ -1,4 +1,4 @@
-"""Unit tests for trazo.core.substituter.Substituter (TRZ-P4-02)."""
+"""Unit tests for trazo.core.substituter.Substituter."""
 
 from __future__ import annotations
 
@@ -116,7 +116,7 @@ def test_substitute__advances_cursor_across_repeated_calls() -> None:
 def test_substitute__lookahead_match_marks_reordered() -> None:
     """A parallel-recorded framework may deliver q2 before q1; matching
     q2 out of order (within LOOKAHEAD) must still succeed, marked
-    reordered (REPLAY_ENGINE.md §2)."""
+    reordered."""
     bundle = _bundle(
         [
             _event(0, "llm.call", _llm_payload("q1", "a1")),

@@ -1,8 +1,7 @@
 """Unit tests for InMemoryEventBus — the EventBus fake used across the suite.
 
-Covers TRZ-P1-03 DoD: crashed-consumer reclaim (XAUTOCLAIM's job in the
-real bus, exercised here via an injectable clock) and DLQ routing on a
-poison event.
+Covers crashed-consumer reclaim (XAUTOCLAIM's job in the real bus, exercised
+here via an injectable clock) and DLQ routing on a poison event.
 """
 
 from __future__ import annotations

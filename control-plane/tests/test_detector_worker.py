@@ -1,6 +1,6 @@
-"""Unit tests for DetectorWorker (TRZ-P5-03).
+"""Unit tests for DetectorWorker.
 
-DoD: a restart-rebuild test proving RunWindow state (never itself
+Includes a restart-rebuild test proving RunWindow state (never itself
 persisted) is correctly reconstructed from TraceStore for any run still
 "running" when the worker (re)starts — the recovery path after a crash.
 """
@@ -184,7 +184,7 @@ async def test_detector_worker__custom_on_detection_callback_is_invoked() -> Non
 async def test_detector_worker__restart_rebuild_recovers_window_state_from_store() -> (
     None
 ):
-    """The DoD: a worker started fresh (as after a crash/restart) must
+    """A worker started fresh (as after a crash/restart) must
     reconstruct a running run's window from TraceStore alone — no bus
     replay needed — so a detector immediately sees the *full*
     accumulated history, not just events arriving after the restart."""

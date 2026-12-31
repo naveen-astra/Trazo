@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Phase 7 checkpoint (TASKS/PHASE_7.md): "`make benchmark` regenerates
-# RQ1+RQ2 tables from corpus manifests; `pip install dist/trazo-*.whl` in a
-# clean venv traces a toy agent against compose; demo script executes
-# clean."
+# Smoke test, release: "`make benchmark` regenerates RQ1+RQ2 tables from corpus
+# manifests; `pip install dist/trazo-*.whl` in a clean venv traces a toy agent
+# against compose; demo script executes clean."
 #
 # Three parts, in order:
 #   1. Benchmark reproducibility, offline, no compose needed (mirrors the
@@ -16,8 +15,7 @@
 #      stack -- proving the *packaged* artifact works, not just the dev
 #      venv `uv run --project sdk` always uses everywhere else in this repo.
 #   3. The same demo script run (`demos/research-assistant/run.py`) is the
-#      literal "demo script" TASKS/PHASE_7.md's checkpoint line refers to
-#      (DEMO_RUNBOOK.md Step 2) -- its clean exit in part 2 already covers
+#      "demo script" above -- its clean exit in part 2 already covers
 #      this bullet, so there is no separate third command.
 set -euo pipefail
 

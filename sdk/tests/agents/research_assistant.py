@@ -1,7 +1,6 @@
-"""Toy "research assistant" LangGraph agent (Phase 2 checkpoint,
-TASKS/PHASE_2.md): a two-node ``plan -> search`` graph, one LLM call and
-one tool call, shared by the LangGraph adapter's own integration test
-(``test_langgraph_adapter.py``) and the TRZ-P2-09 overhead benchmark
+"""Toy "research assistant" LangGraph agent: a two-node ``plan -> search``
+graph, one LLM call and one tool call, shared by the LangGraph adapter's own
+integration test (``test_langgraph_adapter.py``) and the overhead benchmark
 (``benchmark/agent_overhead.py``).
 
 ``latency_seconds`` simulates the wall-clock cost of a real LLM/tool call

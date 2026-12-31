@@ -578,7 +578,7 @@
     "/v1/runs/{run_id}/detections": {
       "get": {
         "summary": "List Detections",
-        "description": "Most-recently-raised first (TRZ-P5-06) \u2014 small enough per run\n(rule-detector fires, not every event) that this skips the query\nAPI's cursor pagination entirely, matching the replay-bundle\nendpoint's \"small enough to just return it all\" reasoning below.",
+        "description": "Most-recently-raised first \u2014 small enough per run\n(rule-detector fires, not every event) that this skips the query\nAPI's cursor pagination entirely, matching the replay-bundle\nendpoint's \"small enough to just return it all\" reasoning below.",
         "operationId": "list_detections_v1_runs__run_id__detections_get",
         "parameters": [
           {
@@ -634,7 +634,7 @@
     "/v1/runs/{run_id}/policy-decisions": {
       "get": {
         "summary": "List Policy Decisions",
-        "description": "Most-recently-decided first (TRZ-P6-05) \u2014 same \"small enough to\njust return it all\" reasoning as ``list_detections`` above: policy\ndecisions accrue only on governed actions, not every event.",
+        "description": "Most-recently-decided first \u2014 same \"small enough to\njust return it all\" reasoning as ``list_detections`` above: policy\ndecisions accrue only on governed actions, not every event.",
         "operationId": "list_policy_decisions_v1_runs__run_id__policy_decisions_get",
         "parameters": [
           {
@@ -1240,7 +1240,7 @@
     "/v1/runs/{run_id}/replay-bundle": {
       "get": {
         "summary": "Get Replay Bundle",
-        "description": "NDJSON: line 1 a manifest (run metadata, event count, deduplicated\nblob manifest), then one line per event in seq order \u2014 everything a\nreplay session (SDK.md's ``trazo.replay``) needs, in one document\n(REPLAY_ENGINE.md \u00a77). Immutable/cacheable forever *once a run is no\nlonger ``running``*: a still-running run's bundle would otherwise be\ncached as if complete, which it isn't yet.",
+        "description": "NDJSON: line 1 a manifest (run metadata, event count, deduplicated\nblob manifest), then one line per event in seq order \u2014 everything a\nreplay session (``trazo.replay``) needs, in one document.\nImmutable/cacheable forever *once a run is no\nlonger ``running``*: a still-running run's bundle would otherwise be\ncached as if complete, which it isn't yet.",
         "operationId": "get_replay_bundle_v1_runs__run_id__replay_bundle_get",
         "parameters": [
           {
@@ -1294,7 +1294,7 @@
     "/v1/blobs/{sha256}": {
       "get": {
         "summary": "Get Blob",
-        "description": "Immutable, cacheable (API_SPEC.md \"Live\"/\"Query\"). Every blob this\ncontrol plane writes is JSON (store_worker.py's offload path always\nencodes offloaded fields as JSON before calling BlobStore.put) \u2014 the\nfilesystem store doesn't track per-blob content_type, so this is a\nfixed value, not a lookup, until the blobs projection table (DATABASE.md\n\u00a72) is actually populated by something.",
+        "description": "Immutable, cacheable. Every blob this\ncontrol plane writes is JSON (store_worker.py's offload path always\nencodes offloaded fields as JSON before calling BlobStore.put) \u2014 the\nfilesystem store doesn't track per-blob content_type, so this is a\nfixed value, not a lookup, until the blobs projection table\nis actually populated by something.",
         "operationId": "get_blob_v1_blobs__sha256__get",
         "parameters": [
           {

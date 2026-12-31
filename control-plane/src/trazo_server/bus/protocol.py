@@ -1,10 +1,10 @@
 """The EventBus port: the seam between ingest and the store worker.
 
-Transport-only — the bus knows nothing about trace-event shapes. Callers
-own field encoding (typically a single ``event`` field holding the
-serialized JSON envelope); see trazo_server.events for the wire model.
-MVP implementation is Redis Streams (RedisStreamsBus, ADR-002); a heavier
-bus is a new implementation of this Protocol, not a rewrite.
+Transport-only — the bus knows nothing about trace-event shapes. Callers own
+field encoding (typically a single ``event`` field holding the serialized JSON
+envelope); see trazo_server.events for the wire model. The implementation is
+Redis Streams (RedisStreamsBus); a heavier bus is a new implementation of this
+Protocol, not a rewrite.
 """
 
 from __future__ import annotations
@@ -93,10 +93,10 @@ class EventBus(Protocol):
         ...
 
     async def dlq_depth(self, stream: str) -> int:
-        """Pending message count on ``<stream>:dlq`` (feeds the P1-08 metric)."""
+        """Pending message count on ``<stream>:dlq`` (feeds a metric)."""
         ...
 
     async def lag(self, stream: str, group: str) -> int:
         """Messages published to ``stream`` but not yet delivered to any
-        consumer in ``group`` (feeds the P1-08 bus-lag metric)."""
+        consumer in ``group`` (feeds the bus-lag metric)."""
         ...

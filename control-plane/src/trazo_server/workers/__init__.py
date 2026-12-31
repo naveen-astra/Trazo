@@ -1,4 +1,4 @@
-"""Background workers: StoreWorker (TRZ-P1-06); detectors land in Phase 5."""
+"""Background workers: the store worker and the detector worker."""
 
 from trazo_server.workers.store_worker import StoreWorker
 

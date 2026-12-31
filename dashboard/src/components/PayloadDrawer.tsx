@@ -55,10 +55,9 @@ export function BlobField({ field, sha256 }: BlobFieldProps) {
   );
 }
 
-// A single retrieved document, as MemoryInspector renders it -- results
-// is typed `Any` server-side (EVENTS.md §2.3's memory.read), and this
-// demo corpus's own shape is a plain list[str] (no per-doc score), so
-// both a bare string and a {document, score} object are handled.
+// A single retrieved document, as MemoryInspector renders it -- results is typed `Any` server-side,
+// and this demo corpus's own shape is a plain list[str] (no per-doc score), so both a bare string
+// and a {document, score} object are handled.
 interface RetrievedDoc {
   document: string;
   score: number | null;
@@ -89,7 +88,7 @@ interface MemoryInspectorProps {
   event: EventOut;
 }
 
-/** TRZ-P6-06: a structured view of one memory.read boundary -- query, k,
+/** A structured view of one memory.read boundary -- query, k,
  * and every retrieved document (with its score, when the store reports
  * one) -- instead of making a reader parse the raw JSON payload below. */
 function MemoryInspector({ event }: MemoryInspectorProps) {
@@ -132,10 +131,10 @@ interface PayloadDrawerProps {
   onClose: () => void;
 }
 
-/** Full event payload, with a fetch button for any offloaded (>32KB,
- * EVENTS.md §1) field instead of the raw `{"$blob": sha256}` placeholder.
+/** Full event payload, with a fetch button for any offloaded (>32KB)
+ * field instead of the raw `{"$blob": sha256}` placeholder.
  * memory.read additionally gets a structured MemoryInspector view above
- * the raw payload (TRZ-P6-06). */
+ * the raw payload. */
 export default function PayloadDrawer({ event, onClose }: PayloadDrawerProps) {
   const error = callError(event);
   const name = callName(event);

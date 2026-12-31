@@ -1,4 +1,4 @@
-"""Replaying a CrewAI run must never call a real model or tool (ADR-004)."""
+"""Replaying a CrewAI run must never call a real model or tool."""
 
 from __future__ import annotations
 

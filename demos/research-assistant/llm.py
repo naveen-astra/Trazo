@@ -1,7 +1,6 @@
-"""The research-assistant demo's LLM calls (TRZ-P3-02, live mode TRZ-P3-04).
+"""The research-assistant demo's LLM calls.
 
-Deterministic by default (the fixture stub each ``ask_*`` falls back to)
-— TRZ-P3-02's own DoD wants "deterministic-ish fixture inputs" — with an
+Deterministic by default (the fixture stub each ``ask_*`` falls back to), with an
 opt-in ``--live`` mode (``set_live_mode(True)``, called from ``run.py``)
 that calls a real model instead and records the exchange to a cassette
 file (``cassette.json``, VCR-style). Nodes only ever call the four
@@ -12,11 +11,10 @@ entirely inside this module, so plugging live mode in never touched
 Precedence, simplest case first:
 
 - fixture mode (default): cassette hit -> replay it; cassette miss ->
-  deterministic rule-based stub. Works today, with no cassette recorded
-  yet, exactly as it did before TRZ-P3-04.
+  deterministic rule-based stub, so it works with no cassette recorded.
 - live mode (``--live``): always calls the real model and records the
   result, regardless of any existing cassette entry — a nightly corpus
-  run (TRZ-P3-05) needs fresh completions each time, not a replay of
+  run needs fresh completions each time, not a replay of
   the first night's.
 
 Every call goes through the SDK's public ``@trace_llm`` escape hatch, so

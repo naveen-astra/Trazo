@@ -1,19 +1,15 @@
-"""Recorder: mode-switched RECORD/REPLAY boundary interception (TRZ-P2-03,
-REPLAY mode wired in TRZ-P4-02).
+"""Recorder: mode-switched RECORD/REPLAY boundary interception.
 
-Adapters call ``boundary(kind, inputs, execute_fn)`` — the single code
-path that guarantees record/replay symmetry (CODING_STANDARDS.md §4:
-"modes over subclasses for the recorder"; AGENTS.md: "every non-
-deterministic boundary goes through Recorder.boundary... in both record
-and replay mode. A bypassed boundary is a highest-severity bug").
+Adapters call ``boundary(kind, inputs, execute_fn)`` — the single code path
+that guarantees record/replay symmetry. Every non-deterministic call must go
+through it in both modes; one that bypasses it cannot be replayed.
 
-In REPLAY mode, ``execute_fn`` is *never called* — the whole point is
-that the outside world does not run again (REPLAY_ENGINE.md §1) — except
-by a fork, for a call after the forked one that it was allowed to make. The
-Substituter answers the call from the loaded bundle instead, and the
-match/divergence is recorded into the local ``ReplayReport`` — never
-shipped as a new event; replays are read-only over history
-(REPLAY_ENGINE.md §2 point 3).
+In REPLAY mode, ``execute_fn`` is *never called* — the whole point is that the
+outside world does not run again — except by a fork, for a call after the
+forked one that it was allowed to make. The Substituter answers the call from
+the loaded bundle instead, and the match/divergence is recorded into the local
+``ReplayReport`` — never shipped as a new event; replays are read-only over
+history.
 """
 
 from __future__ import annotations
@@ -50,8 +46,8 @@ class ShipperLike(Protocol):
     """What Recorder actually needs from a shipper — a Protocol (not the
     concrete ``Shipper`` class) so a REPLAY-mode recorder can be given a
     null object that satisfies the same contract without a real Shipper's
-    background thread/HTTP client (``trazo.replay``'s ``_NullShipper``,
-    TRZ-P4-05), and test fakes have a real type to structurally match."""
+    background thread/HTTP client (``trazo.replay``'s ``_NullShipper``),
+    and test fakes have a real type to structurally match."""
 
     def enqueue(self, event: dict[str, Any]) -> None: ...
 
@@ -81,9 +77,8 @@ class Recorder:
         Ships nothing in REPLAY mode: adapters call ``emit`` for run/step
         lifecycle events regardless of mode (they have no execute_fn to
         substitute), but replays never ship anything new — read-only over
-        history (REPLAY_ENGINE.md §2 point 3), same as ``boundary``. A
-        step.started/step.finished payload's state hash is still fed to
-        the Substituter for state-fidelity tracking (REPLAY_ENGINE.md §5)
+        history, same as ``boundary``. A step.started/step.finished payload's
+        state hash is still fed to the Substituter for state-fidelity tracking
         before returning.
         """
         if self.mode is RecorderMode.REPLAY:

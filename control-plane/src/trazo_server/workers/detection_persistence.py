@@ -1,7 +1,7 @@
-"""Persists a Detection as a real ``detection.raised`` event (TRZ-P5-06).
+"""Persists a Detection as a real ``detection.raised`` event.
 
 Replaces ``DetectorWorker``'s default ``on_detection`` (a structured-
-log-only stub, TRZ-P5-03) with the real path: record the event through
+log-only stub) with the real path: record the event through
 ``TraceStore.append_server_event``, attached after the event that
 triggered it, then republish it onto ``EVENTS_STREAM`` so ``StoreWorker``
 maintains the ``detections`` projection table and any live SSE/dashboard

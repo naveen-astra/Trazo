@@ -1,5 +1,4 @@
-"""HTTP API routers (API_SPEC.md): auth, ingest, query, forks, live,
-policy."""
+"""HTTP API routers: auth, ingest, query, forks, live, policy."""
 
 from trazo_server.api.auth import router as auth_router
 from trazo_server.api.forks import router as forks_router

@@ -1,7 +1,7 @@
-"""Unit tests for trazo.core.shipper.Shipper (TRZ-P2-03).
+"""Unit tests for trazo.core.shipper.Shipper.
 
-``test_shipper__kill_9_spool_drain_recovers_all_events`` is the task's
-named DoD: a batch spooled by a "process" that never got to ship it (as
+``test_shipper__kill_9_spool_drain_recovers_all_events`` is the
+headline test: a batch spooled by a "process" that never got to ship it (as
 if killed before the next flush) must be fully recovered — posted and
 removed from disk — by a fresh Shipper once the endpoint is reachable
 again, with no event lost.
@@ -197,13 +197,13 @@ def test_shipper__spool_full_drops_with_warning_not_a_crash(tmp_path: Path) -> N
 
 
 def test_recommended_shutdown_timeout__covers_two_full_post_attempts() -> None:
-    """TRZ-P3-03: one flush cycle can need two full POST attempts against
-    an unreachable endpoint (send_spooled()'s retry, then the new batch's
-    own _post()) — a shutdown()/flush_and_stop() timeout shorter than that
-    can return via join()'s own timeout while the daemon thread is still
-    mid-POST, and the process exiting anyway then kills it, silently
-    dropping whatever it was sending. Locks in the invariant that made
-    this the new default, not just the specific numbers."""
+    """One flush cycle can need two full POST attempts against an unreachable
+    endpoint (send_spooled()'s retry, then the new batch's own _post()) — a
+    shutdown()/flush_and_stop() timeout shorter than that can return via
+    join()'s own timeout while the daemon thread is still mid-POST, and the
+    process exiting anyway then kills it, silently dropping whatever it was
+    sending. Locks in the invariant that made this the new default, not just
+    the specific numbers."""
     assert RECOMMENDED_SHUTDOWN_TIMEOUT_SECONDS >= 2 * _POST_TIMEOUT_SECONDS
 
 

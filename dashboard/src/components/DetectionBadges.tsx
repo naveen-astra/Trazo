@@ -11,9 +11,8 @@ interface DetectionBadgesProps {
   onSelectEvent: (event: EventOut) => void;
 }
 
-// TRZ-P5-06 DoD: "badge appears live during injected-loop smoke". One row
-// per raised detection, with the events that are its evidence: each opens
-// that event's payload.
+// One row per raised detection, with the events that are its evidence: each opens that event's
+// payload.
 export default function DetectionBadges({
   detections,
   events,

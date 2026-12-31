@@ -1,4 +1,4 @@
-"""Unit tests for trazo.cli.replay (TRZ-P4-06)."""
+"""Unit tests for trazo.cli.replay."""
 
 from __future__ import annotations
 

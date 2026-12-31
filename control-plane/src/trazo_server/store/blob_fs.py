@@ -1,8 +1,7 @@
-"""Filesystem BlobStore: content-addressed, sha256-sharded (MVP, ADR-010).
+"""Filesystem BlobStore: content-addressed, sha256-sharded.
 
-Blocking file I/O is offloaded via anyio.to_thread per CODING_STANDARDS.md
-§1 ("control plane is asyncio-native... except via anyio.to_thread for
-blocking drivers") — the filesystem has no async API of its own.
+Blocking file I/O is offloaded via anyio.to_thread: the filesystem has no async
+API of its own.
 """
 
 from __future__ import annotations

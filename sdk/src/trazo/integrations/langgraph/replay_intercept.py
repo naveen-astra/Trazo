@@ -1,12 +1,11 @@
 """Answers LangChain's own model and tool calls from the recording.
 
-LangChain callbacks only *observe* a call: whatever a handler does, the
-model or tool still runs. That is enough to record, and useless for
-replay, where the outside world must not run again (REPLAY_ENGINE.md §1).
-Before this module existed, replaying a graph that called a chat model or a
-LangChain tool directly really did call it a second time, side effects
-included, and dropped the recorded answer; only calls made through the
-``@trace_*`` decorators were substituted.
+LangChain callbacks only *observe* a call: whatever a handler does, the model
+or tool still runs. That is enough to record, and useless for replay, where the
+outside world must not run again. Before this module existed, replaying a graph
+that called a chat model or a LangChain tool directly really did call it a
+second time, side effects included, and dropped the recorded answer; only calls
+made through the ``@trace_*`` decorators were substituted.
 
 So the call itself is intercepted, one level below the callbacks:
 

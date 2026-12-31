@@ -18,11 +18,10 @@ interface StepGroup {
   events: EventOut[];
 }
 
-// step_id is attached to every event emitted while a step_scope is active
-// — including that step's own step.started/step.finished (trazo.core.
-// context, SDK.md §2) — so grouping by step_id alone is enough to nest a
-// step's boundary calls under it; events with no step_id (run.started,
-// run.finished) each get their own singleton group.
+// step_id is attached to every event emitted while a step_scope is active — including that step's
+// own step.started/step.finished — so grouping by step_id alone is enough to nest a step's boundary
+// calls under it; events with no step_id (run.started, run.finished) each get their own singleton
+// group.
 function groupByStep(events: EventOut[]): StepGroup[] {
   const order: string[] = [];
   const byKey = new Map<string, StepGroup>();
@@ -48,7 +47,7 @@ function groupByStep(events: EventOut[]): StepGroup[] {
   });
 }
 
-/** Kind-colored, step-grouped event list (TRZ-P2-07). Each call's bar is its
+/** Kind-colored, step-grouped event list. Each call's bar is its
  * latency against the slowest call in the run, so the slow one stands out. */
 export default function RunTimeline({ events, selectedEventId, onSelect }: RunTimelineProps) {
   const slowest = Math.max(...events.map((event) => callLatency(event) ?? 0)) || 1;

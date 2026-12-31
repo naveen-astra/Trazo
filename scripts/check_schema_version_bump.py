@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""CI check (TRZ-P1-09): once schema/trace-event.v1.schema.json is frozen,
-any change to it must bump ``x-trazo-schema-version`` — silently drifting a
-frozen contract is the single most expensive mistake this repo can make
-(MASTER_PLAN.md philosophy #1: "the event schema is the product").
+"""CI check: once schema/trace-event.v1.schema.json is frozen, any change to it
+must bump ``x-trazo-schema-version`` — silently drifting a frozen contract is
+the single most expensive mistake this repo can make.
 
 Usage: check_schema_version_bump.py <before.json> <after.json>
 
@@ -30,7 +29,7 @@ def check(before: dict[str, Any], after: dict[str, Any]) -> str | None:
         return (
             "schema/trace-event.v1.schema.json changed but "
             f"{VERSION_KEY} is still {after.get(VERSION_KEY)!r} — bump it "
-            "(and note the change in schema/README.md + CHANGELOG.md), or "
+            "(and note the change in schema/README.md), or "
             "revert the schema change."
         )
     return None

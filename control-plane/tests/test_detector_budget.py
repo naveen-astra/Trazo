@@ -1,4 +1,4 @@
-"""Unit tests for BudgetDetector (TRZ-P5-04), from synthetic streams."""
+"""Unit tests for BudgetDetector, from synthetic streams."""
 
 from __future__ import annotations
 

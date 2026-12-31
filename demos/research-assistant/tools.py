@@ -1,6 +1,6 @@
-"""Tools for the research-assistant demo (TRZ-P3-02): deterministic canned
-results (no network, no API cost — TRZ-P3-04's constraint on every demo),
-each wrapped with the SDK's public ``@trace_tool`` escape hatch.
+"""Tools for the research-assistant demo: deterministic canned results (no
+network, no API cost), each wrapped with the SDK's public ``@trace_tool``
+escape hatch.
 """
 
 from __future__ import annotations

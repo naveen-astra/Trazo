@@ -1,33 +1,30 @@
-"""LoopDetector (TRZ-P5-04, AI_DEBUGGER.md §1-2).
+"""LoopDetector.
 
-Signature: the same tool/LLM/memory call — identical fingerprint —
-repeated at least ``min_repeats`` times within the most recent
-``window_events`` boundary calls. Config: ``TRAZO_DETECT_LOOP_MIN_REPEATS``
-(default 4), ``TRAZO_DETECT_LOOP_WINDOW_EVENTS`` (default 20) —
-AI_DEBUGGER.md §2's starting point was 5, tuned down to 4 against the
-injected-failure corpus (TRZ-P5-05): content-pipeline's loop injector
-(``demos/content-pipeline/chaos_run.py``) forces cross-task repetition
-across ``_LOOP_AFFECTED_TAGS``, which names exactly 4 tasks — that demo
-can never produce a 5th repeat without binding a tool to a task that
-doesn't have it, so 5 was an unreachable threshold for half the corpus.
+Signature: the same tool/LLM/memory call — identical fingerprint — repeated at
+least ``min_repeats`` times within the most recent ``window_events`` boundary
+calls. Config: ``TRAZO_DETECT_LOOP_MIN_REPEATS`` (default 4),
+``TRAZO_DETECT_LOOP_WINDOW_EVENTS`` (default 20) — the starting point was 5,
+tuned down to 4 against the injected-failure corpus: content-pipeline's loop
+injector (``demos/content-pipeline/chaos_run.py``) forces cross-task repetition
+across ``_LOOP_AFFECTED_TAGS``, which names exactly 4 tasks — that demo can
+never produce a 5th repeat without binding a tool to a task that doesn't have
+it, so 5 was an unreachable threshold for half the corpus.
 
-Deliberately does *not* also require "no state-hash progress" (the full
-AI_DEBUGGER.md §1 wording): a demo agent can keep growing its own state
-(e.g. an accumulating findings list) on every iteration while still
-genuinely stuck re-issuing the identical call — repeated-fingerprint
-count alone is the reliable, corpus-verified signal; state-hash
-stagnation is ThrashDetector's more specific job.
+Deliberately does *not* also require "no state-hash progress": a demo agent can
+keep growing its own state (e.g. an accumulating findings list) on every
+iteration while still genuinely stuck re-issuing the identical call —
+repeated-fingerprint count alone is the reliable, corpus-verified signal;
+state-hash stagnation is ThrashDetector's more specific job.
 
-Only ``llm.call``/``tool.call`` count as loop-eligible kinds — narrower
-than ``RunWindow``'s full boundary-kind set. ``memory.read`` was in the
-original set and had to come out: research-assistant checks the same
-memory key every iteration by design (that's what makes it a working
-scratchpad, not a bug), producing an identical fingerprint every single
-run regardless of any injected fault — confirmed against the corpus
-(TRZ-P5-05), where it produced a "loop" false positive on every
-budget/thrash/drift run alongside the genuinely stuck ones. A repeated
-read of the same key is normal; a repeated *call* that keeps producing
-the same result is the actual stuck signature.
+Only ``llm.call``/``tool.call`` count as loop-eligible kinds — narrower than
+``RunWindow``'s full boundary-kind set. ``memory.read`` was in the original set
+and had to come out: research-assistant checks the same memory key every
+iteration by design (that's what makes it a working scratchpad, not a bug),
+producing an identical fingerprint every single run regardless of any injected
+fault — confirmed against the corpus, where it produced a "loop" false positive
+on every budget/thrash/drift run alongside the genuinely stuck ones. A repeated
+read of the same key is normal; a repeated *call* that keeps producing the same
+result is the actual stuck signature.
 
 A repeated ``llm.call`` additionally has to come without the agent
 changing what it does in between. An agent whose tools have stopped

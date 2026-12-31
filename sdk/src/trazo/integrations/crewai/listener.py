@@ -1,7 +1,6 @@
-"""Maps CrewAI's event bus (``crewai.events``) onto Recorder calls
-(TRZ-P3-01) — SDK.md §3's CrewAI contract: task execution = steps,
-agent-to-agent delegation = ``agent.message``, tool wrapping via CrewAI's
-own tool-usage events.
+"""Maps CrewAI's event bus (``crewai.events``) onto Recorder calls: task
+execution = steps, agent-to-agent delegation = ``agent.message``, tool wrapping
+via CrewAI's own tool-usage events.
 
 Design notes (verified empirically against crewai 1.15.6, not assumed):
 
@@ -44,11 +43,10 @@ Design notes (verified empirically against crewai 1.15.6, not assumed):
   documented "wait for all pending handlers" mechanism) — so every event
   the run produced is guaranteed to be in the buffer, in the right order,
   before anything reaches ``Recorder``.
-- Scope: ``Process.sequential`` toy crews (TRZ-P3-01's own boundary-
-  coverage audit) and ``Process.hierarchical`` crews (see
+- Scope: ``Process.sequential`` toy crews and ``Process.hierarchical`` crews (see
   ``tests/test_crewai_adapter.py``); ``Process.consensual`` isn't
   exercised.
-- **PolicyHook (TRZ-P6-04) is not called from this listener**, and
+- **PolicyHook is not called from this listener**, and
   can't be: ``emit()`` is fire-and-forget onto a thread pool, so a
   ``PolicyDenied`` raised from ``_on_tool_started`` would be an orphaned
   ``Future`` exception on a worker thread, and the tool would run

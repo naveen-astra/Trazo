@@ -1,14 +1,12 @@
-"""Research-assistant demo agent (TRZ-P3-02, LangGraph): plan -> search ->
+"""Research-assistant demo agent (LangGraph): plan -> search ->
 retrieve -> synthesize -> evaluate, looping until enough findings are
 gathered, then finalize.
 
-Realism bar (TASKS/PHASE_3.md's Phase 3 checkpoint): with the default
-``target_iterations=3``, one run produces 5 nodes x 3 iterations + 1
-finalize = 16 steps, 5 tool calls (3x web_search, 1x fetch_document, 1x
-calculator), 6 memory events (3x read, 3x write), and every node name
-becomes a distinct ``agent_id`` (TRZ-P2-04's LangGraph adapter already
-scopes each node under its own name) — comfortably over "≥15 steps, ≥2
-agents/roles, ≥5 tool calls, memory events present".
+With the default ``target_iterations=3``, one run produces 5 nodes x 3
+iterations + 1 finalize = 16 steps, 5 tool calls (3x web_search, 1x
+fetch_document, 1x calculator), 6 memory events (3x read, 3x write), and every
+node name becomes a distinct ``agent_id`` (the LangGraph adapter scopes each
+node under its own name).
 """
 
 from __future__ import annotations
@@ -38,7 +36,7 @@ class ResearchState(TypedDict):
 def build_graph(*, target_iterations: int = 3) -> CompiledStateGraph:
     """Build one fresh graph + its own vector memory. Fresh per call (not
     a module-level singleton) so repeated demo/benchmark runs never share
-    memory state, matching the toy-agent pattern from Phase 2."""
+    memory state, matching the toy agent."""
     memory = VectorMemory(namespace=f"research-assistant-{id(object())}")
 
     def plan(state: ResearchState, config: RunnableConfig) -> dict[str, Any]:

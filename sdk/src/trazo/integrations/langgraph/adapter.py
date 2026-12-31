@@ -1,12 +1,11 @@
-"""LangGraph adapter: ``instrument(graph)`` (TRZ-P2-04).
+"""LangGraph adapter: ``instrument(graph)``.
 
 Wraps a compiled LangGraph graph so run/step lifecycle events and LLM/tool
 boundaries are captured through Recorder. See ``callback_handler.py``'s
 docstring for exactly how (and why) step/LLM/tool boundaries are derived
 from LangChain's callback system alone.
 
-Phase 2 scope is ``.invoke()`` only (TASKS/PHASE_2.md's task list);
-instrumenting ``.stream()``/``.astream()`` pass-through is later work.
+Only ``.invoke()`` is instrumented; ``.stream()``/``.astream()`` are not yet.
 """
 
 from __future__ import annotations
@@ -110,13 +109,13 @@ def instrument(
     policy_hook: PolicyHook | None = None,
     tags: dict[str, Any] | None = None,
 ) -> InstrumentedGraph:
-    """SDK.md §1: ``traced_graph = instrument(graph)``.
+    """``traced_graph = instrument(graph)``.
 
     ``graph`` is a compiled LangGraph graph (``StateGraph(...).compile()``).
     ``recorder``/``policy_hook`` are test-only injection points;
     production callers rely on the process-wide instances installed by
     ``trazo.init()``. ``tags`` is recorded verbatim on ``run.started``
-    (e.g. the chaos harness's ``injected_failure`` ground truth, TRZ-P5-01).
+    (e.g. the chaos harness's ``injected_failure`` ground truth).
     """
     return InstrumentedGraph(
         graph, recorder=recorder, policy_hook=policy_hook, tags=tags

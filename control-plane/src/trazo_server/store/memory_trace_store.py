@@ -1,7 +1,7 @@
 """In-memory TraceStore fake: same Protocol as PostgresTraceStore, no DB needed.
 
-Used by unit tests (this package's and the store worker's, TRZ-P1-06) that
-need real upsert-on-(run_id, seq) semantics without a live Postgres.
+Used by unit tests (this package's and the store worker's) that need real
+upsert-on-(run_id, seq) semantics without a live Postgres.
 """
 
 from __future__ import annotations
@@ -65,10 +65,9 @@ class InMemoryTraceStore:
 
     async def upsert_run(self, run: RunRow, *, authoritative: bool = False) -> None:
         # Mirrors PostgresTraceStore's ON CONFLICT semantics: run_id/
-        # project_id/framework/started_at/tags are set once at creation;
-        # only status/finished_at/totals are legitimate rollup updates
-        # (DATABASE.md §2) — see that store's upsert_run for why, including
-        # what `authoritative` reclaims.
+        # project_id/framework/started_at/tags are set once at creation; only
+        # status/finished_at/totals are legitimate rollup updates — see that
+        # store's upsert_run for why, including what `authoritative` reclaims.
         existing = self._runs.get(run.run_id)
         if existing is None or authoritative:
             self._runs[run.run_id] = run

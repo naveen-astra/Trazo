@@ -127,14 +127,13 @@ function StepStateDiff({ node }: { node: StepNode }) {
   );
 }
 
-// TRZ-P6-07: bundle-driven step list, state before/after diff, boundary
-// events inline, with transport controls that walk the recorded steps.
+// Bundle-driven step list, state before/after diff, boundary events inline, with transport controls
+// that walk the recorded steps.
 //
-// "Play" advances the *viewer* through steps already recorded in the
-// bundle — it is not re-driving the agent. A live replay session runs
-// inside the SDK's own Python process (`trazo replay <run_id>`), not
-// behind this API; this page is a read-only viewer over what a bundle
-// already holds (REPLAY_ENGINE.md §4).
+// "Play" advances the *viewer* through steps already recorded in the bundle — it is not re-driving
+// the agent. A live replay session runs inside the SDK's own Python process (`trazo replay
+// <run_id>`), not behind this API; this page is a read-only viewer over what a bundle already
+// holds.
 export default function ReplayStepperPage() {
   const { runId = "" } = useParams<{ runId: string }>();
   const { data: bundle, isLoading, isError, error } = useReplayBundle(runId);

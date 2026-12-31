@@ -1,9 +1,8 @@
-"""Unit tests for trazo.core.context (TRZ-P2-01).
+"""Unit tests for trazo.core.context.
 
-DoD: thread + nested-context tests. The nested-context tests prove the
-step stack behaves correctly under nesting; the thread tests prove
-contextvar isolation across threads and that the per-run seq counter
-still serializes correctly *within* one run even when touched from
+The nested-context tests prove the step stack behaves correctly under nesting;
+the thread tests prove contextvar isolation across threads and that the per-run
+seq counter still serializes correctly *within* one run even when touched from
 multiple threads.
 """
 
@@ -18,7 +17,7 @@ from trazo.core.context import (
     agent_scope,
     config_scope,
     current_agent_id,
-    current_run_id,
+    current_run_context,
     current_step_id,
     get_config,
     init,
@@ -31,8 +30,8 @@ from trazo.core.context import (
 from trazo.errors import NotInitializedError
 
 # These tests exercise trazo.core.context.init directly, not the public
-# trazo.init — the latter also starts a real background Shipper thread
-# (TRZ-P2-03), which these config-resolution tests have no need for.
+# trazo.init — the latter also starts a real background Shipper thread,
+# which these config-resolution tests have no need for.
 
 
 def test_init__resolves_config() -> None:
@@ -59,10 +58,9 @@ def test_get_config__before_init_raises_not_initialized() -> None:
 
 
 def test_config_scope__installs_and_restores_the_previous_config() -> None:
-    """TRZ-P4-07: a replay session needs get_config().project to work
-    (adapters call it just like a live run does) without a real
-    trazo.init() ever having been called in this process, and without
-    disturbing one that has."""
+    """A replay session needs get_config().project to work (adapters call it
+    just like a live run does) without a real trazo.init() ever having been
+    called in this process, and without disturbing one that has."""
     init(project="original", endpoint="http://example.test", api_key="k")
 
     with config_scope(
@@ -85,13 +83,13 @@ def test_config_scope__restores_uninitialized_if_nothing_was_set_before() -> Non
 
 
 def test_run_scope__establishes_and_tears_down_run_context() -> None:
-    assert current_run_id() is None
+    assert current_run_context() is None
 
     with run_scope("proj") as ctx:
-        assert current_run_id() == ctx.run_id
+        assert current_run_context() is ctx
         assert ctx.run_id.startswith("run_")
 
-    assert current_run_id() is None
+    assert current_run_context() is None
 
 
 def test_run_scope__seq_counter_strictly_increases_from_zero() -> None:
@@ -154,7 +152,7 @@ def test_context__isolated_across_threads() -> None:
     other_thread_saw: dict[str, object] = {}
 
     def _other_thread() -> None:
-        other_thread_saw["run_id"] = current_run_id()
+        other_thread_saw["run"] = current_run_context()
         other_thread_saw["step_id"] = current_step_id()
         other_thread_saw["agent_id"] = current_agent_id()
 
@@ -164,10 +162,10 @@ def test_context__isolated_across_threads() -> None:
         thread.join()
 
         # the main thread's context is still intact after the other thread ran
-        assert current_run_id() == ctx.run_id
+        assert current_run_context() is ctx
         assert current_step_id() == step
 
-    assert other_thread_saw == {"run_id": None, "step_id": None, "agent_id": None}
+    assert other_thread_saw == {"run": None, "step_id": None, "agent_id": None}
 
 
 def test_context__seq_counter_is_shared_and_thread_safe_within_one_run() -> None:

@@ -1,10 +1,10 @@
-"""``trazo tail <run_id>`` — stream one run's events live (SDK.md §5).
+"""``trazo tail <run_id>`` — stream one run's events live.
 
-A thin SSE client over ``GET /v1/live/runs/{run_id}`` (TRZ-P2-06). That
-endpoint is unauthenticated (query/live bind to localhost by default,
-ADR-009), so this sends no credentials. The stream closes on its own once
-the server observes ``run.finished`` (api/live.py); otherwise it runs until
-the process is interrupted.
+A thin SSE client over ``GET /v1/live/runs/{run_id}``. That endpoint is
+unauthenticated (query/live bind to localhost by default), so this sends no
+credentials. The stream closes on its own once the server observes
+``run.finished`` (api/live.py); otherwise it runs until the process is
+interrupted.
 """
 
 from __future__ import annotations

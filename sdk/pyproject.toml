@@ -41,16 +41,15 @@ langgraph = [
 crewai = [
     "crewai>=1.15,<2",
 ]
-# Framework adapters are optional extras; each range is pinned to the
-# major version verified against when its adapter task landed
-# (TRZ-P2-04: langgraph 0.2.76; TRZ-P3-01: crewai 1.15.6). TRZ-P3-06's
-# nightly `adapter-matrix` job (.github/workflows/nightly.yml) verifies
-# both ranges' min and max install and pass on every run, so this comment
-# doesn't need hand-updating as new patch releases land within the range.
+# Framework adapters are optional extras; each range is pinned to the major
+# version it is tested against. The nightly `adapter-matrix` job
+# (.github/workflows/nightly.yml) verifies both ranges' min and max install and
+# pass on every run, so this comment doesn't need hand-updating as new patch
+# releases land within the range.
 demos = [
-    # demos/research-assistant's vector memory (TRZ-P3-02). A dedicated
-    # extra, not folded into `langgraph` — chromadb isn't LangGraph-
-    # specific, and other demos may need it without needing an adapter.
+    # demos/research-assistant's vector memory. A dedicated extra, not folded
+    # into `langgraph` — chromadb isn't LangGraph- specific, and other demos
+    # may need it without needing an adapter.
     "chromadb>=1.1,<2",
 ]
 

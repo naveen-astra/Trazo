@@ -1,10 +1,6 @@
-"""Prometheus metrics (ARCHITECTURE.md §8, TRZ-P1-08, TRZ-P2-06).
+"""Prometheus metrics.
 
-Naming follows CODING_STANDARDS.md §3: ``trazo_<component>_<name>_<unit>``.
-Scope here is the slice ARCHITECTURE §8 lists that already has a
-component to measure — ingest rate, bus lag, DLQ depth, SSE client count.
-Policy-eval latency and detector latency get their own metrics when those
-components land (Phases 5/6).
+Names follow ``trazo_<component>_<name>_<unit>``.
 """
 
 from __future__ import annotations
@@ -41,7 +37,6 @@ SSE_CLIENTS = Gauge(
 
 POLICY_EVAL_LATENCY_SECONDS = Histogram(
     "trazo_policy_eval_latency_seconds",
-    "POST /v1/policy/evaluate latency, OPA round trip included (ADR-006's"
-    " 150ms budget).",
+    "POST /v1/policy/evaluate latency, OPA round trip included (150ms budget).",
     buckets=(0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.15, 0.25, 0.5, 1.0),
 )

@@ -1,6 +1,6 @@
-"""structlog baseline (ARCHITECTURE.md §8): JSON logs with request_id/run_id
-context, human-readable console renderer in dev. Call ``configure_logging``
-once, at process startup, before anything else logs.
+"""structlog baseline: JSON logs with request_id/run_id context, human-readable
+console renderer in dev. Call ``configure_logging`` once, at process startup,
+before anything else logs.
 """
 
 from __future__ import annotations

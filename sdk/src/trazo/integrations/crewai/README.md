@@ -1,10 +1,10 @@
-# trazo.integrations.crewai (TRZ-P3-01)
+# trazo.integrations.crewai
 
 `instrument(crew)` wraps a CrewAI `Crew` so its run/step lifecycle and
 LLM/tool/memory/delegation boundaries are captured through `Recorder`.
 Install with the `crewai` extra: `pip install trazo[crewai]`. Verified
 across the full pinned range in `pyproject.toml` (`>=1.15,<2`), min
-(`1.15.0`) and max (`1.15.8`) both tested nightly (TRZ-P3-06).
+(`1.15.0`) and max (`1.15.8`) both tested nightly.
 
 ## How it hooks (why, not just what)
 
@@ -67,7 +67,7 @@ pass. Only after that is `run.finished`'s totals computed and emitted.
 Skipping `flush()` (or processing events live, un-buffered) reproduces
 the flaky drop/reorder within a handful of runs.
 
-## Policy enforcement (TRZ-P6-04)
+## Policy enforcement
 
 The event bus can't block anything: its handlers run on a thread pool after
 the tool has been dispatched (see `listener.py`). So `kickoff()` instead
@@ -99,7 +99,7 @@ A fork (`trazo.replay`'s `Session.fork()`) uses the same interception to let a
 call through once it is past the changed one. A tool that runs for real is put to
 policy first, and a denial ends the fork.
 
-## Known limitations (Phase 3 scope; tracked, not hidden)
+## Known limitations
 
 - **Sequential and hierarchical processes are tested; `Process.consensual`
   is not.** In a hierarchical crew the manager's and the workers' model
@@ -109,7 +109,7 @@ policy first, and a denial ends the fork.
 - **`side_effect_class` defaults to `"external"`** for every tool call —
   same conservative-default rationale as the LangGraph adapter; CrewAI's
   `BaseTool` doesn't declare one either. Escape hatch: `@trace_tool
-  (side_effect_class=...)` (TRZ-P2-05).
+  (side_effect_class=...)`.
 - **`cost_usd` is an estimate** from `trazo.core.pricing`'s per-model
   table and the reported token counts: 0.0 for local providers and for
   models the table doesn't know, and no prompt-cache or batch discounts.

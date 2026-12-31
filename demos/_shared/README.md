@@ -1,16 +1,12 @@
-# demos/_shared (TRZ-P3-04)
+# demos/_shared
 
 Infrastructure shared by both demos' LLM strategy: a recorded-completions
 cassette (VCR-style) and a minimal real-LLM client for `--live` mode.
-Lane D (`demos/`, per IMPLEMENTATION_PLAN.md's ownership table) — this
-doesn't trace anything itself, so it isn't part of the SDK's public API
-surface; it's test/demo-local infrastructure, same as the demos that use
-it.
+This doesn't trace anything itself and isn't part of the SDK's public API.
 
 ## Why a cassette, not just a deterministic stub
 
-Both demos already had a deterministic, zero-API-cost fixture path
-(TRZ-P3-02/03) before this task — rule-based `ask_*` functions and a
+Both demos have a deterministic, zero-API-cost fixture path: rule-based `ask_*` functions and a
 tag-based `ScriptedLLM`. That stays the default and the fallback: it's
 what makes a demo run today, with no cassette ever recorded, no API key,
 no network. The cassette is an *additive* upgrade over that baseline:
@@ -23,7 +19,7 @@ no network. The cassette is an *additive* upgrade over that baseline:
   `llm.py`'s `set_live_mode(True)`. Calls `live_llm.complete()` for a real
   completion, records it into the cassette (`cassette.json`, next to each
   demo's other files), and returns it. Always calls live — never replays
-  — because the nightly corpus job (TRZ-P3-05) needs a fresh completion
+  — because the nightly corpus job needs a fresh completion
   every run, not the first night's cached one.
 
 ## `live_llm.py`

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the labeled failure corpus (TRZ-P5-02, AI_DEBUGGER.md §4).
+"""Generate the labeled failure corpus.
 
     python benchmark/corpus/generate_failure_corpus.py \\
         [--per-class 25] [--clean 50] [--index-path failure_index.json]
@@ -13,11 +13,10 @@ entry per run to ``failure_index.json``: run_id, project, framework,
 label (fault class or "clean"), recorded_at.
 
 Only the manifest is committed — bundle payloads stay in
-``_runs/.trazo/cache/`` (gitignored, local only): this task's own DoD is
-"manifests committed, run refs not payloads." Re-running the offline
-scorer (TRZ-P5-05) against this corpus later in the same environment
-needs those cached bundles to still be on disk; regenerating them
-elsewhere just means running this script again.
+``_runs/.trazo/cache/`` (gitignored, local only). Re-running the offline scorer
+against this corpus later in the same environment needs those cached bundles to
+still be on disk; regenerating them elsewhere just means running this script
+again.
 """
 
 from __future__ import annotations

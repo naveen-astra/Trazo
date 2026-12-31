@@ -2,12 +2,11 @@ package trazo.decision
 
 import rego.v1
 
-# Cost-cap (TRZ-P6-02): deny once a run's cumulative cost already
-# exceeds the configured cap, or once this action's own projected cost
-# would push it over -- "absolute + projected" per TASKS/PHASE_6.md's
-# DoD. `max_run_cost_usd` is a `default` so a deployment can override it
-# by providing its own `data.trazo.decision.max_run_cost_usd` (OPA's
-# standard override-a-default mechanism), without editing this file.
+# Cost-cap: deny once a run's cumulative cost already exceeds the configured
+# cap, or once this action's own projected cost would push it over.
+# `max_run_cost_usd` is a `default` so a deployment can override it by
+# providing its own `data.trazo.decision.max_run_cost_usd` (OPA's standard
+# override-a-default mechanism), without editing this file.
 
 default max_run_cost_usd := 5.0
 

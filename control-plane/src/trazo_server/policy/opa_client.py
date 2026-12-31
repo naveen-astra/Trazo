@@ -1,9 +1,8 @@
 """The OpaClient port: one call, evaluate an action against the bundle
-loaded at `data.trazo.decision` (TRZ-P6-03).
+loaded at `data.trazo.decision`.
 
-``HttpOpaClient`` is the MVP implementation (a real OPA sidecar, ADR-006);
-an in-memory fake implements the same Protocol for unit tests that don't
-need a live OPA process.
+``HttpOpaClient`` is the implementation (a real OPA sidecar); an in-memory fake
+implements the same Protocol for unit tests that don't need a live OPA process.
 """
 
 from __future__ import annotations
@@ -35,14 +34,14 @@ class OpaClient(Protocol):
 class HttpOpaClient:
     """Implements OpaClient over a real OPA sidecar's HTTP data API.
 
-    Holds one ``httpx.AsyncClient`` for its entire lifetime rather than
-    opening one per ``evaluate()`` call — measured directly against a
-    real local OPA process (TRZ-P6-03): a fresh ``AsyncClient`` per call
-    costs ~180ms in *client construction/teardown alone* on this stack
-    (nothing to do with the network round trip, which is ~2ms warm),
-    which by itself blows the 150ms budget on every single request. A
-    long-lived client with its connection pool amortizes that cost to
-    near zero after the first call. Call ``aclose()`` on app shutdown.
+    Holds one ``httpx.AsyncClient`` for its entire lifetime rather than opening
+    one per ``evaluate()`` call — measured directly against a real local OPA
+    process: a fresh ``AsyncClient`` per call costs ~180ms in *client
+    construction/teardown alone* on this stack (nothing to do with the network
+    round trip, which is ~2ms warm), which by itself blows the 150ms budget on
+    every single request. A long-lived client with its connection pool
+    amortizes that cost to near zero after the first call. Call ``aclose()`` on
+    app shutdown.
 
     ``transport`` is injectable (an ``httpx.MockTransport`` in unit
     tests) so the request/response contract can be exercised without a

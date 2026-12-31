@@ -1,4 +1,4 @@
-"""Integration tests for the query API (API_SPEC.md "Query").
+"""Integration tests for the query API.
 
 TraceStore is swapped for InMemoryTraceStore via a FastAPI dependency
 override so these run without live Postgres; keyset-pagination
@@ -169,7 +169,7 @@ def test_list_runs__invalid_limit_returns_400(client: TestClient) -> None:
 
 
 def test_list_runs__is_not_gated_by_bearer_auth(client: TestClient) -> None:
-    """ADR-009: query/dashboard endpoints don't require the API key."""
+    """Query/dashboard endpoints don't require the API key."""
     response = client.get("/v1/runs")
 
     assert response.status_code == 200
@@ -463,7 +463,7 @@ async def test_get_replay_bundle__not_cached_while_still_running(
 async def test_get_replay_bundle__byte_stable_across_repeated_fetches(
     client: TestClient, trace_store: InMemoryTraceStore
 ) -> None:
-    """P4-01's DoD: bundle round-trips a sample corpus byte-stable."""
+    """The bundle round-trips a sample corpus byte-stable."""
     await trace_store.upsert_run(_run(status="ok"))
     await trace_store.upsert_events([_event(seq=0), _event(seq=1), _event(seq=2)])
 
@@ -503,7 +503,7 @@ async def test_get_stats__aggregates_counts_cost_and_daily_series(
     client: TestClient, trace_store: InMemoryTraceStore
 ) -> None:
     """The Overview's every number comes from here in one round trip
-    (ARCHITECTURE.md §2.3: the dashboard computes no rollups itself)."""
+    (the dashboard computes no rollups itself)."""
     await trace_store.upsert_run(
         _run(run_id="run_ok", status="ok", totals={"cost_usd": 1.5})
     )

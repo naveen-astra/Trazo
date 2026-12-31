@@ -28,17 +28,16 @@ def _ensure_schema() -> None:
     """Applies migrations once, before any test in the whole session runs.
 
     Without this, schema application was only module-scoped inside
-    test_trace_store_postgres.py — fine as long as nothing Postgres-backed
-    ran before that file, which held only because every earlier-collected
-    test either avoided a real Postgres store or (test_app.py's now-fixed
-    blob_root bug) errored out before reaching one. Once that masking bug
-    was fixed, test_app.py's real-worker tests ran against a completely
-    unmigrated database (pytest collects files alphabetically, and 'app'
-    sorts before 'migrations'/'trace_store_postgres'): every query hit
-    "relation \"runs\" does not exist", and the store/detector worker's
-    run_forever() — designed to retry forever through what it assumes is
-    a transient bus/store hiccup (ARCHITECTURE.md §7) — spun on that
-    permanent error for the rest of the CI job.
+    test_trace_store_postgres.py — fine as long as nothing Postgres-backed ran
+    before that file, which held only because every earlier-collected test
+    either avoided a real Postgres store or (test_app.py's now-fixed blob_root
+    bug) errored out before reaching one. Once that masking bug was fixed,
+    test_app.py's real-worker tests ran against a completely unmigrated
+    database (pytest collects files alphabetically, and 'app' sorts before
+    'migrations'/'trace_store_postgres'): every query hit "relation \"runs\"
+    does not exist", and the store/detector worker's run_forever() — designed
+    to retry forever through what it assumes is a transient bus/store hiccup —
+    spun on that permanent error for the rest of the CI job.
 
     Fails open (swallows the exception) rather than skipping: this is
     session-scoped autouse, so a bare pytest.skip() here would skip every

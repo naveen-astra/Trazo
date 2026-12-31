@@ -1,12 +1,11 @@
-"""Background shipper thread (TRZ-P2-03): batches events, POSTs to the
-ingest API, spools on failure (SDK.md §2).
+"""Background shipper thread: batches events, POSTs to the ingest API, spools
+on failure.
 
-Flush triggers, whichever first: 200 events, 1 MB, or 500 ms. A spool
-drain is attempted before every new ship, of batches spooled for this
-server only. This class embodies both the
-"EventBuffer" and "Shipper" boxes from SDK.md §2's diagram — the batching
-buffer has no independent behavior worth a separate class, so it lives
-here as the queue-draining loop.
+Flush triggers, whichever first: 200 events, 1 MB, or 500 ms. A spool drain is
+attempted before every new ship, of batches spooled for this server only. This
+class embodies both the event buffer and the shipper: the batching buffer has
+no independent behavior worth a separate class, so it lives here as the
+queue-draining loop.
 
 Never blocks the host agent thread beyond a bounded ``queue.Queue.put``;
 all I/O (HTTP, disk) happens on the background daemon thread.
@@ -35,14 +34,14 @@ FLUSH_MAX_BYTES = 1_000_000
 FLUSH_INTERVAL_SECONDS = 0.5
 _POST_TIMEOUT_SECONDS = 10.0
 
-# A single flush cycle can need two full POST attempts against an
-# unreachable endpoint — send_spooled() retrying a previously-failed batch,
-# then _deliver() for the new one — each up to _POST_TIMEOUT_SECONDS. Found
-# empirically (TRZ-P3-03): a shutdown()/flush_and_stop() timeout shorter
-# than this can return via its join() timeout while the daemon Shipper
-# thread is still mid-POST, and the process exiting anyway then kills that
-# thread — silently dropping whatever batch it was sending. +5s margin for
-# scheduling/GIL overhead beyond the two raw POST attempts.
+# A single flush cycle can need two full POST attempts against an unreachable
+# endpoint — send_spooled() retrying a previously-failed batch, then _deliver()
+# for the new one — each up to _POST_TIMEOUT_SECONDS. Found empirically: a
+# shutdown()/flush_and_stop() timeout shorter than this can return via its
+# join() timeout while the daemon Shipper thread is still mid-POST, and the
+# process exiting anyway then kills that thread — silently dropping whatever
+# batch it was sending. +5s margin for scheduling/GIL overhead beyond the two
+# raw POST attempts.
 RECOMMENDED_SHUTDOWN_TIMEOUT_SECONDS = 2 * _POST_TIMEOUT_SECONDS + 5.0
 
 

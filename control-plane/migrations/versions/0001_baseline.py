@@ -1,7 +1,7 @@
 """Baseline schema: projects, runs, events, blobs, detections, policy_decisions.
 
-Implements DATABASE.md §2 exactly; mirrors trazo_server.store.models
-(hand-kept in sync — see that module's docstring).
+Mirrors trazo_server.store.models (hand-kept in sync — see that module's
+docstring).
 
 Revision ID: 0001
 Revises:

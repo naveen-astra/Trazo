@@ -1,5 +1,5 @@
 """``trazo replay <run_id>`` / ``trazo verify <run_id>`` / ``trazo fork
-<run_id>`` (SDK.md §5, REPLAY_ENGINE.md §5-6, §8).
+<run_id>``.
 
 ``replay`` re-drives a run under the caller's chosen mode and shows
 whatever the Substituter found — including stopping at the first
@@ -71,7 +71,6 @@ def _submit_report(
     endpoint: str,
     api_key: str | None,
     client: httpx.Client | None = None,
-    out: TextIO,
 ) -> None:
     """Persists the fidelity report to the control plane so the
     dashboard's Replay Studio can show it for this run (POST
@@ -217,10 +216,10 @@ def run_verify(
     submit: bool = True,
     submit_client: httpx.Client | None = None,
 ) -> int:
-    """Fidelity report: boundary fidelity, state fidelity, replay overhead
-    (REPLAY_ENGINE.md §5). Always re-drives leniently internally — a
-    verification run needs the full picture even when something no
-    longer matches, not just the first place it broke.
+    """Fidelity report: boundary fidelity, state fidelity, replay overhead.
+    Always re-drives leniently internally — a verification run needs the full
+    picture even when something no longer matches, not just the first place it
+    broke.
 
     ``submit`` (default True) additionally persists the report to the
     control plane (POST /v1/runs/{run_id}/replay-report) so the
@@ -264,7 +263,6 @@ def run_verify(
             endpoint=endpoint,
             api_key=api_key,
             client=submit_client,
-            out=out,
         )
 
     if as_json:

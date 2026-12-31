@@ -1,4 +1,4 @@
-"""Unit tests for trazo.core.replay_bundle (TRZ-P4-01)."""
+"""Unit tests for trazo.core.replay_bundle."""
 
 from __future__ import annotations
 

@@ -1,13 +1,13 @@
-"""Tools for the content-pipeline demo (TRZ-P3-03): deterministic canned
-results (no network, no API cost — TRZ-P3-04's constraint on every demo).
+"""Tools for the content-pipeline demo: deterministic canned results (no
+network, no API cost).
 
-Unlike the research-assistant (LangGraph) demo, these are plain CrewAI
-tools (``crewai.tools.tool``), not wrapped with the SDK's ``@trace_tool``
-escape hatch: CrewAI's own agent executor already emits
+Unlike the research-assistant (LangGraph) demo, these are plain CrewAI tools
+(``crewai.tools.tool``), not wrapped with the SDK's ``@trace_tool`` escape
+hatch: CrewAI's own agent executor already emits
 ``ToolUsageStartedEvent``/``ToolUsageFinishedEvent`` for any tool an agent
-calls, and TRZ-P3-01's adapter already captures those as ``tool.call`` —
-no escape hatch needed here (the LangGraph demo needed one only for
-memory operations, which no adapter auto-captures).
+calls, and the adapter already captures those as ``tool.call`` — no escape
+hatch needed here (the LangGraph demo needed one only for memory operations,
+which no adapter auto-captures).
 """
 
 from __future__ import annotations

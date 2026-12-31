@@ -1,13 +1,11 @@
-"""Live API: GET /v1/live/runs/{run_id}, GET /v1/live/firehose (API_SPEC.md
-"Live").
+"""Live API: GET /v1/live/runs/{run_id}, GET /v1/live/firehose.
 
-SSE, sourced by polling TraceStore for new events past the client's last-
-seen position — simpler and more robust than a Redis-native fanout at MVP
-scale, and reuses the exact read path the query API already exercises.
-Per-run streams close naturally once ``run.finished`` is observed (a
-terminal run can never produce more events, matching the "immutable once
-terminal" language API_SPEC.md uses for the replay-bundle endpoint); the
-firehose has no natural end and stays open until the client disconnects.
+SSE, sourced by polling TraceStore for new events past the client's last- seen
+position — simpler and more robust than a Redis-native fanout at this scale,
+and reuses the exact read path the query API already exercises. Per-run streams
+close naturally once ``run.finished`` is observed (a terminal run can never
+produce more events); the firehose has no natural end and stays open until the
+client disconnects.
 
 The streaming generators take a plain ``is_disconnected`` callable rather
 than a ``Request`` — decouples them from FastAPI/Starlette so they're
@@ -76,7 +74,7 @@ def _event_out(event: EventRow) -> dict[str, Any]:
 
 def _sse_message(event_id: str, data: dict[str, Any]) -> str:
     # Default ("message") event type only — `kind` is already inside
-    # `data`, and keeping SSE-level `event:` types in sync with EVENTS.md's
+    # `data`, and keeping SSE-level `event:` types in sync with the
     # kind list on the client would be a second place to maintain the
     # same information for no benefit.
     body = json.dumps(data, separators=(",", ":"))

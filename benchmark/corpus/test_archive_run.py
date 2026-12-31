@@ -1,4 +1,4 @@
-"""Unit tests for the corpus index archiver (TRZ-P3-05)."""
+"""Unit tests for the corpus index archiver."""
 
 from __future__ import annotations
 

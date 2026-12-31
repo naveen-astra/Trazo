@@ -1,10 +1,10 @@
-# trazo.integrations.langgraph (TRZ-P2-04)
+# trazo.integrations.langgraph
 
 `instrument(compiled_graph)` wraps a compiled LangGraph graph so its
 run/step lifecycle and LLM/tool boundaries are captured through
 `Recorder`. Install with the `langgraph` extra: `pip install
 trazo[langgraph]`. Supports `langgraph>=1.2.3,<2`; the minimum and the
-latest release are both tested nightly (TRZ-P3-06).
+latest release are both tested nightly.
 
 The floor is set by security, not features: every release below 1.0.10
 carries open advisories, and 1.0.10–1.2.2 cannot reach a patched
@@ -52,18 +52,17 @@ polling:
 - **Fingerprints and state hashes** go through the shared
   `trazo.core.fingerprint`/`state_serializer` — never reimplemented here.
 
-## Known limitations (Phase 2 scope; tracked, not hidden)
+## Known limitations
 
 - **`.invoke()` only.** `.stream()`/`.astream()` pass-through
-  instrumentation is later work — TASKS/PHASE_2.md scopes P2-04 to
-  `instrument(graph)` without specifying streaming.
+  instrumentation is not supported yet.
 - **`side_effect_class` defaults to `"external"`** for every tool call.
   LangChain's tool-call callbacks don't expose enough metadata to
   classify a tool as `read`/`write`/`external` automatically; `external`
   is the conservative default (policy defaults are stricter for
-  `write`/`external`, EVENTS.md §2.3). A tool that wants a different
+  `write`/`external`). A tool that wants a different
   classification should use the `@trace_tool(side_effect_class=...)`
-  escape hatch (TRZ-P2-05) instead of relying on this adapter.
+  escape hatch instead of relying on this adapter.
 - **`cost_usd` is an estimate** from `trazo.core.pricing`'s per-model
   table and the reported token counts: 0.0 for local providers (Ollama)
   and for models the table doesn't know, and no prompt-cache or batch

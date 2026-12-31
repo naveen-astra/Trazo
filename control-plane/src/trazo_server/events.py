@@ -1,10 +1,9 @@
 """Pydantic v2 models for the Trazo trace-event envelope.
 
-Mirrors ``schema/trace-event.v1.schema.json`` (and EVENTS.md) field for
-field. This is the control-plane half of the pattern; the SDK half lives
-at ``trazo.core.events`` in the sdk/ package — the two must never
-cross-import (DEVELOPMENT_GUIDE.md §3), so the model definitions are
-deliberately duplicated, not shared. ``tests/test_events_contract.py``
+Mirrors ``schema/trace-event.v1.schema.json`` field for field. This is the
+control-plane half of the pattern; the SDK half lives at ``trazo.core.events``
+in the sdk/ package — the two must never cross-import, so the model definitions
+are deliberately duplicated, not shared. ``tests/test_events_contract.py``
 asserts this module stays equivalent to the JSON Schema; if you change one
 without the other, that test fails.
 """
@@ -57,7 +56,7 @@ class _Model(BaseModel):
 
 
 class OTelRef(_Model):
-    """OTel bridge (EVENTS.md §1) — optional trace/span id pair."""
+    """OTel bridge — optional trace/span id pair."""
 
     trace_id: str | None = None
     span_id: str | None = None
@@ -79,7 +78,7 @@ class ErrorInfo(_Model):
     stack: str | None = None
 
 
-# ---- payloads (EVENTS.md §2) ----
+# ---- payloads ----
 
 
 class RunStartedPayload(_Model):
@@ -224,13 +223,8 @@ PAYLOAD_MODEL_BY_KIND: dict[str, type[BaseModel]] = {
     "sdk.diagnostic": SdkDiagnosticPayload,
 }
 
-# Boundary kinds: fingerprint is required at the envelope level (EVENTS.md §2.3-2.4).
-BOUNDARY_KINDS: frozenset[str] = frozenset(
-    {"llm.call", "tool.call", "memory.read", "memory.write", "human.checkpoint"}
-)
 
-
-# ---- envelope (EVENTS.md §1) ----
+# ---- envelope ----
 
 
 class _EnvelopeBase(_Model):
@@ -344,22 +338,5 @@ Event = Annotated[
     | SdkDiagnosticEvent,
     Field(discriminator="kind"),
 ]
-
-EVENT_MODEL_BY_KIND: dict[str, type[_EnvelopeBase]] = {
-    "run.started": RunStartedEvent,
-    "run.finished": RunFinishedEvent,
-    "step.started": StepStartedEvent,
-    "step.finished": StepFinishedEvent,
-    "llm.call": LlmCallEvent,
-    "tool.call": ToolCallEvent,
-    "memory.read": MemoryReadEvent,
-    "memory.write": MemoryWriteEvent,
-    "agent.message": AgentMessageEvent,
-    "plan.updated": PlanUpdatedEvent,
-    "human.checkpoint": HumanCheckpointEvent,
-    "policy.decision": PolicyDecisionEvent,
-    "detection.raised": DetectionRaisedEvent,
-    "sdk.diagnostic": SdkDiagnosticEvent,
-}
 
 EventAdapter: TypeAdapter[Event] = TypeAdapter(Event)

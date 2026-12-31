@@ -1,13 +1,13 @@
-# content-pipeline (TRZ-P3-03)
+# content-pipeline
 
 A CrewAI crew: Researcher / Writer / Editor, 15 tasks, one delegation, 5
 tool calls. Demonstrates the SDK's public API only (`trazo.init`,
-`instrument`, `trazo.shutdown`) — per IMPLEMENTATION_PLAN.md's lane table,
+`instrument`, `trazo.shutdown`);
 `demos/` never imports `trazo.core` directly. Unlike the research-assistant
 (LangGraph) demo, the tools here are plain CrewAI tools (`crewai.tools
 .tool`), not wrapped with `@trace_tool`: CrewAI's own agent executor
 already emits `ToolUsageStartedEvent`/`ToolUsageFinishedEvent` for any
-tool an agent calls, and TRZ-P3-01's adapter already captures those — no
+tool an agent calls, and the CrewAI adapter already captures those — no
 escape hatch needed (the LangGraph demo needed one only for memory
 operations, which no adapter auto-captures).
 
@@ -35,7 +35,7 @@ its canned response by a `[tag]` embedded in each task's own
 `"Current Task: {description}"` (confirmed empirically) — rather than
 tracking one linear step counter.
 
-`--live` (TRZ-P3-04) forwards the entire ReAct-format prompt CrewAI built
+`--live` forwards the entire ReAct-format prompt CrewAI built
 to a real model instead — needs `TRAZO_DEMO_API_KEY` or
 `OPENAI_API_KEY` — and records each exchange to `cassette.json`, keyed by
 the exact prompt content rather than by tag (live mode lets CrewAI drive
@@ -43,9 +43,9 @@ its own thought/action/observation loop, so there's no fixed per-tag
 script to key against). See `demos/_shared/README.md` for the shared
 cassette mechanics.
 
-## Realism bar (Phase 3 checkpoint)
+## What one run produces
 
-CrewAI's `step` is one `Task` (TRZ-P3-01's adapter maps
+CrewAI's `step` is one `Task` (the adapter maps
 `TaskStartedEvent`/`TaskCompletedEvent` to `step.started`/`step.finished`
 regardless of how many LLM/tool rounds happen inside it) — hitting "≥15
 steps" here means 15 actual `Task` objects (4 research + 6 writing + 5
@@ -60,8 +60,7 @@ spooled trace (five consecutive clean runs):
 | Delegation | — | 1 (`agent.message`, Writer → Researcher) |
 
 Memory events aren't produced by this crew — the research-assistant demo
-already covers "memory events present" for the Phase 3 corpus, and this
-demo's own task description doesn't mention memory.
+covers those.
 
 ## Two real bugs this demo found
 

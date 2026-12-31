@@ -1,17 +1,13 @@
-"""Content-pipeline demo crew (TRZ-P3-03, CrewAI): researcher/writer/
-editor, 15 tasks, one delegation, 5 tool calls.
+"""Content-pipeline demo crew (CrewAI): researcher/writer/ editor, 15 tasks,
+one delegation, 5 tool calls.
 
-Realism bar (TASKS/PHASE_3.md's Phase 3 checkpoint): CrewAI's ``step`` is
-one ``Task`` (TRZ-P3-01's adapter maps ``TaskStartedEvent``/
-``TaskCompletedEvent`` to ``step.started``/``step.finished`` regardless of
-how many LLM/tool rounds happen inside it), so hitting "≥15 steps" here
-means 15 actual ``Task`` objects, not 15 LLM turns — 4 research tasks + 6
-writing tasks + 5 editing tasks. 3 distinct agent roles clears "≥2
-agents/roles"; 4 web_search + 1 word_count clears "≥5 tool calls"; the
-writer's delegation task clears the "delegation" requirement from this
-demo's own task description (memory events are already covered by the
-research-assistant demo — this crew has none of its own, matching its own
-task description, which doesn't mention memory).
+CrewAI's ``step`` is one ``Task`` (the adapter maps ``TaskStartedEvent``/
+``TaskCompletedEvent`` to ``step.started``/``step.finished`` regardless of how
+many LLM/tool rounds happen inside it), so hitting "≥15 steps" here means 15
+actual ``Task`` objects, not 15 LLM turns — 4 research tasks + 6 writing tasks
++ 5 editing tasks. 3 distinct agent roles clears "≥2 agents/roles"; 4
+web_search + 1 word_count clears "≥5 tool calls"; the writer delegates once.
+Memory events are covered by the research-assistant demo; this crew has none.
 """
 
 from __future__ import annotations

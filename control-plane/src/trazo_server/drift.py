@@ -1,4 +1,4 @@
-"""Goal-drift detection (AI_DEBUGGER.md §1, §5), opt-in.
+"""Goal-drift detection, opt-in.
 
 Drift -- an agent wandering from what it was asked to do, or being steered
 off it mid-run -- is not expressible as a rule over event shapes, so unlike

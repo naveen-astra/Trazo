@@ -1,4 +1,4 @@
-"""Public replay API (TRZ-P4-05, SDK.md §1, REPLAY_ENGINE.md §4).
+"""Public replay API.
 
     from trazo import replay
 
@@ -24,7 +24,7 @@ it doesn't know how any one framework wants to be built or invoked, so
 the registered entrypoint must do that itself, end to end: build the
 agent, wrap it with the right ``instrument()``, invoke it with the given
 entry input, and return the result. Demos expose this as a standard
-``build()`` factory per REPLAY_ENGINE.md §4's own wording.
+``build()`` factory.
 """
 
 from __future__ import annotations
@@ -141,7 +141,7 @@ def _resolve_blob_field(
 class Step:
     """One framework step: its recorded state snapshots (lazy blob
     fetch) and every boundary event (llm/tool/memory) recorded within
-    it (REPLAY_ENGINE.md §4)."""
+    it."""
 
     def __init__(
         self,

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Replay entrypoint for research-assistant (TRZ-P4-07's fidelity
-harness). Run in its own process — never imported alongside
+"""Replay entrypoint for research-assistant, used by the fidelity
+harness. Run in its own process — never imported alongside
 content-pipeline's same-named ``llm``/``agent`` modules in one
 interpreter, which would collide in ``sys.modules``.
 

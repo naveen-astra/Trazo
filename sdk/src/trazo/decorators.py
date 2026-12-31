@@ -1,20 +1,15 @@
 """``@trace_tool`` / ``@trace_llm`` / ``@trace_memory_read`` /
-``@trace_memory_write`` — the custom-agent escape hatch (TRZ-P2-05;
-memory variants added in TRZ-P3-02 since a demo needing "memory events
-present" — IMPLEMENTATION_PLAN.md's lane table restricts `demos/` to the
-SDK's public API only, and no adapter auto-captures memory operations
-(EVENTS.md §2.3's `memory.read`/`memory.write` — SDK.md §2's coverage
-table: "yes if framework exposes it", and none of Phase 2/3's adapters
-do) — needed a public way to emit them without reaching into
-`trazo.core`).
+``@trace_memory_write`` — the custom-agent escape hatch. No adapter captures
+memory operations on its own, so the memory decorators are the only way to
+record them.
 
 For code with no framework adapter (or a specific call an adapter doesn't
-catch): wraps a plain function so every call goes through
-``Recorder.boundary`` automatically, exactly like an adapter would (SDK.md
-§1). All four decorators bind the call's positional/keyword arguments to
-the wrapped function's parameter names (via ``inspect.signature(...)
-.bind``) so the recorded ``args``/``messages_in``/``query``/``value`` are
-real values, not an opaque positional tuple.
+catch): wraps a plain function so every call goes through ``Recorder.boundary``
+automatically, exactly like an adapter would. All four decorators bind the
+call's positional/keyword arguments to the wrapped function's parameter names
+(via ``inspect.signature(...) .bind``) so the recorded
+``args``/``messages_in``/``query``/``value`` are real values, not an opaque
+positional tuple.
 """
 
 from __future__ import annotations
@@ -50,9 +45,9 @@ def trace_tool(
 ) -> Callable[[F], F]:
     """Wrap a plain function as a traced ``tool.call`` boundary.
 
-    ``side_effect_class``: ``read`` | ``write`` | ``external``
-    (EVENTS.md §2.3) — defaults to the conservative ``external`` (policy
-    defaults are stricter for write/external).
+    ``side_effect_class``: ``read`` | ``write`` | ``external`` — defaults to
+    the conservative ``external`` (policy defaults are stricter for
+    write/external).
     """
 
     def decorator(fn: F) -> F:
@@ -63,22 +58,20 @@ def trace_tool(
             recorder = get_recorder()
             call_args = _bind_args(fn, args, kwargs)
 
-            # TRZ-P6-04/ADR-006, same governed-action check the LangGraph
-            # adapter's on_tool_start does before dispatching to a native
-            # framework tool -- this decorator is the *other* path a
-            # tool.call reaches Recorder.boundary through (SDK.md §1's
-            # "escape hatch for custom agents / un-adapted boundaries"),
-            # and until this fix it silently skipped policy checking
-            # entirely: confirmed live, a demo using only this decorator
-            # for its tools ran $108 over a $5 cost cap in enforce mode
-            # with zero policy decisions ever made, because nothing here
+            # Same governed-action check the LangGraph adapter's on_tool_start
+            # does before dispatching to a native framework tool -- this
+            # decorator is the *other* path a tool.call reaches
+            # Recorder.boundary through, and until this fix it silently skipped
+            # policy checking entirely: confirmed live, a demo using only this
+            # decorator for its tools ran $108 over a $5 cost cap in enforce
+            # mode with zero policy decisions ever made, because nothing here
             # ever called PolicyHook.check(). Raising PolicyDenied before
-            # execute() is what makes "the blocked call never executes"
-            # true for this path too -- it propagates straight out of
-            # wrapper(), no callback-exception-swallowing concern here
-            # (that's a LangChain-specific problem the adapter's own
-            # raise_error property works around; a plain function call
-            # has no equivalent to work around).
+            # execute() is what makes "the blocked call never executes" true
+            # for this path too -- it propagates straight out of wrapper(), no
+            # callback-exception-swallowing concern here (that's a
+            # LangChain-specific problem the adapter's own raise_error property
+            # works around; a plain function call has no equivalent to work
+            # around).
             policy_hook = try_get_policy_hook()
             if policy_hook is not None:
                 policy_hook.check(
@@ -116,19 +109,18 @@ def trace_llm(*, provider: str, model: str) -> Callable[[F], F]:
 
     The wrapped function's call arguments become ``messages_in``. If the
     function returns a dict containing a ``response`` key, its
-    ``tokens_in``/``tokens_out``/``cost_usd`` are used too (tokens 0 if
-    absent; a missing ``cost_usd`` is estimated from ``provider``/``model``
-    and the tokens by ``trazo.core.pricing``); otherwise the whole return
-    value is treated as ``response``.
-    In RECORD mode, the caller gets back exactly what the function
-    returned, unchanged. In REPLAY mode ``fn`` is never called (TRZ-P4-02:
-    that's the entire point), so there is no original return value to
+    ``tokens_in``/``tokens_out``/``cost_usd`` are used too (tokens 0 if absent;
+    a missing ``cost_usd`` is estimated from ``provider``/``model`` and the
+    tokens by ``trazo.core.pricing``); otherwise the whole return value is
+    treated as ``response``. In RECORD mode, the caller gets back exactly what
+    the function returned, unchanged. In REPLAY mode ``fn`` is never called
+    (that's the entire point), so there is no original return value to
     reproduce verbatim — the caller gets back the recorded/substituted
-    ``{"response", "tokens_in", "tokens_out", "cost_usd", "latency_ms"}``
-    dict instead (matching the common case of a dict-shaped return; a
-    function that returns a bare value in RECORD mode gets a dict back
-    in REPLAY mode instead of its original bare shape — a documented,
-    narrow limitation of this escape hatch, not of framework adapters).
+    ``{"response", "tokens_in", "tokens_out", "cost_usd", "latency_ms"}`` dict
+    instead (matching the common case of a dict-shaped return; a function that
+    returns a bare value in RECORD mode gets a dict back in REPLAY mode instead
+    of its original bare shape — a documented, narrow limitation of this escape
+    hatch, not of framework adapters).
     """
 
     def decorator(fn: F) -> F:
@@ -233,13 +225,13 @@ def trace_memory_write(*, store: str = "vector") -> Callable[[F], F]:
     """Wrap a plain function as a traced ``memory.write`` boundary.
 
     The wrapped function's bound arguments supply ``key_or_ns`` (its
-    ``key_or_ns`` or ``key`` parameter, if present, else ``"default"``)
-    and ``value`` (its ``value`` parameter if present, otherwise the whole
+    ``key_or_ns`` or ``key`` parameter, if present, else ``"default"``) and
+    ``value`` (its ``value`` parameter if present, otherwise the whole
     bound-argument dict). In RECORD mode the function's return value is
-    returned to the caller unchanged. In REPLAY mode ``fn`` is never
-    called (TRZ-P4-02), and ``memory.write``'s recorded payload carries no
-    return-value field to reproduce (EVENTS.md §2.3), so the caller gets
-    ``None`` — matching every real write function's actual return value.
+    returned to the caller unchanged. In REPLAY mode ``fn`` is never called,
+    and ``memory.write``'s recorded payload carries no return-value field to
+    reproduce, so the caller gets ``None`` — matching every real write
+    function's actual return value.
     """
 
     def decorator(fn: F) -> F:

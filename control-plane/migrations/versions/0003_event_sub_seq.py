@@ -1,14 +1,13 @@
 """Give server-originated events their own ordering slot: events.sub_seq.
 
-`seq` is assigned by the SDK in the agent's own process (EVENTS.md §1).
-The control plane also writes events of its own (detection.raised,
-policy.decision) and used to number them `max(persisted seq) + 1` -- but
-the SDK may already have used that number for an event still in flight,
-and the upsert on (run_id, seq) then silently overwrote one with the
-other. Server events now keep the SDK's numbering untouched: each one
-attaches to the agent event it follows (`seq`) and takes the next free
-`sub_seq` (1, 2, ...) under it. SDK events are always `sub_seq = 0`, so
-the two writers can no longer address the same row.
+`seq` is assigned by the SDK in the agent's own process. The control plane also
+writes events of its own (detection.raised, policy.decision) and used to number
+them `max(persisted seq) + 1` -- but the SDK may already have used that number
+for an event still in flight, and the upsert on (run_id, seq) then silently
+overwrote one with the other. Server events now keep the SDK's numbering
+untouched: each one attaches to the agent event it follows (`seq`) and takes
+the next free `sub_seq` (1, 2, ...) under it. SDK events are always `sub_seq =
+0`, so the two writers can no longer address the same row.
 
 `idempotency_key` lets a retried server write recognize its own earlier
 success instead of recording the same detection twice.

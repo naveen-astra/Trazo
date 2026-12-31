@@ -1,4 +1,4 @@
-"""Policy API: `POST /v1/policy/evaluate` (API_SPEC.md "Policy", ADR-006).
+"""Policy API: `POST /v1/policy/evaluate`.
 
 Synchronous, latency-budgeted delegate to the OPA sidecar: evaluate the
 governed action, record the decision as a `policy.decision` event
@@ -6,10 +6,10 @@ governed action, record the decision as a `policy.decision` event
 event, not eventually-consistent reporting), and hand the SDK back
 exactly what it needs to decide whether to proceed.
 
-On an OPA failure (timeout, unreachable, bad response) this endpoint
-raises a 503 and records nothing — there is no decision to record. The
-SDK's own `TRAZO_POLICY_FAIL` (ADR-006) decides fail-open/closed from
-that failure; the control plane has no opinion on it.
+On an OPA failure (timeout, unreachable, bad response) this endpoint raises a
+503 and records nothing — there is no decision to record. The SDK's own
+`TRAZO_POLICY_FAIL` decides fail-open/closed from that failure; the control
+plane has no opinion on it.
 """
 
 from __future__ import annotations
@@ -115,10 +115,10 @@ async def evaluate_policy(
         "mode": body.mode,
     }
 
-    # Durable write first (this is what "before responding" means, ADR-006
+    # Durable write first (this is what "before responding" means
     # -- the decision is recorded no matter what happens next), then
     # republished onto the bus so StoreWorker maintains the
-    # policy_decisions projection (TRZ-P6-05) and any live SSE/dashboard
+    # policy_decisions projection and any live SSE/dashboard
     # subscriber sees it immediately, mirroring PersistDetection.
     #
     # append_server_event also creates the run row if `run.started` has

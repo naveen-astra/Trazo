@@ -81,11 +81,10 @@ def passwords_match(supplied: str, expected: str) -> bool:
 class LoginThrottle:
     """Per-client limit on *failed* sign-in attempts in a sliding window.
 
-    In-process by design: the control plane runs as a single replica
-    (ARCHITECTURE.md §2.1), and keeping this out of Redis means a Redis
-    outage cannot turn into "sign-in rejects everyone". Only failures
-    count, so a correct password is never locked out by past typos from a
-    different client.
+    In-process by design: the control plane runs as a single replica, and
+    keeping this out of Redis means a Redis outage cannot turn into "sign-in
+    rejects everyone". Only failures count, so a correct password is never
+    locked out by past typos from a different client.
     """
 
     # Bounds memory against an attacker cycling source addresses; the

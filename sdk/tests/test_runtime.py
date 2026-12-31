@@ -1,5 +1,4 @@
-"""Unit tests for trazo.core.runtime and the public trazo.init() orchestration
-(TRZ-P2-03)."""
+"""Unit tests for trazo.core.runtime and the public trazo.init() orchestration."""
 
 from __future__ import annotations
 
@@ -18,7 +17,6 @@ from trazo.errors import NotInitializedError
 
 
 def test_get_recorder__before_init_raises_not_initialized() -> None:
-    assert runtime.is_initialized() is False
     with pytest.raises(NotInitializedError):
         runtime.get_recorder()
 
@@ -73,7 +71,7 @@ def test_trazo_init__wires_config_and_starts_a_recorder(
     trazo.init(project="research-assistant", endpoint="http://127.0.0.1:1", api_key="k")
 
     assert context.get_config().project == "research-assistant"
-    assert runtime.is_initialized() is True
+    assert runtime.get_recorder() is not None
     assert runtime.get_policy_hook() is not None
 
 
@@ -86,7 +84,7 @@ class _FakeShipper:
 
 
 def test_replay_recorder_scope__installs_and_restores_the_previous_recorder() -> None:
-    """TRZ-P4-05: a replay session must never permanently clobber a real
+    """A replay session must never permanently clobber a real
     trazo.init()'d recorder, if one exists in this process."""
     original = runtime.init_recorder(endpoint="http://example.test", api_key="k")
     replacement = Recorder(shipper=_FakeShipper())
@@ -98,23 +96,24 @@ def test_replay_recorder_scope__installs_and_restores_the_previous_recorder() ->
 
 
 def test_replay_recorder_scope__restores_none_if_nothing_was_installed_before() -> None:
-    assert runtime.is_initialized() is False
+    with pytest.raises(NotInitializedError):
+        runtime.get_recorder()
     replacement = Recorder(shipper=_FakeShipper())
 
     with runtime.replay_recorder_scope(replacement):
         assert runtime.get_recorder() is replacement
 
-    assert runtime.is_initialized() is False
+    with pytest.raises(NotInitializedError):
+        runtime.get_recorder()
 
 
 def test_trazo_shutdown__flushes_the_installed_recorder(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The public flush-before-exit call (TRZ-P3-02): short-lived
-    processes can't rely on atexit alone — confirmed empirically while
-    building the research-assistant demo, where most of a run's events
-    were still queued when the process exited a few hundred ms after the
-    graph finished."""
+    """The public flush-before-exit call: short-lived processes can't rely on
+    atexit alone — confirmed empirically while building the research-assistant
+    demo, where most of a run's events were still queued when the process
+    exited a few hundred ms after the graph finished."""
     monkeypatch.chdir(tmp_path)
     posted_batches: list[list[dict[str, object]]] = []
 

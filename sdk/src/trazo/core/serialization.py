@@ -1,19 +1,17 @@
-"""Framework-object JSON-safety normalization, shared by every adapter
-(originally TRZ-P2-04's LangGraph-specific ``state_serializer``, hoisted
-here for TRZ-P3-01 since none of this is LangGraph-specific: any adapter's
-framework objects — LangChain messages, CrewAI Task/Agent/TaskOutput
-models, a plain dict/list — need the exact same JSON-native-or-fallback
-treatment before landing in an event payload or being hashed).
+"""Framework-object JSON-safety normalization, shared by every adapter (none of
+this is specific to one framework: any adapter's framework objects — LangChain
+messages, CrewAI Task/Agent/TaskOutput models, a plain dict/list — need the
+exact same JSON-native-or-fallback treatment before landing in an event payload
+or being hashed).
 
-Per EVENTS.md §4: ``state_*_hash`` is ``sha256(canonical_json(...))`` of
-"the adapter's state_serializer" output, and each adapter documents exactly
-what's included/excluded: values that are JSON-native or expose
-``model_dump`` (any pydantic model — LangChain messages, CrewAI's own
-models, ...) pass through; anything else is replaced by a
-``$unrepresentable`` marker in the snapshot payload and its key is listed
-in ``unhashed_keys`` — excluded from the hash so an opaque object's
-``repr()`` (which may not even be stable) never silently makes replay
-fidelity impossible to achieve.
+``state_*_hash`` is ``sha256(canonical_json(...))`` of "the adapter's
+state_serializer" output, and each adapter documents exactly what's
+included/excluded: values that are JSON-native or expose ``model_dump`` (any
+pydantic model — LangChain messages, CrewAI's own models, ...) pass through;
+anything else is replaced by a ``$unrepresentable`` marker in the snapshot
+payload and its key is listed in ``unhashed_keys`` — excluded from the hash so
+an opaque object's ``repr()`` (which may not even be stable) never silently
+makes replay fidelity impossible to achieve.
 """
 
 from __future__ import annotations
@@ -96,10 +94,10 @@ def to_wire_safe(value: Any) -> Any:
 def hash_state(
     state: dict[str, Any], *, normalize: Callable[[Any], Any] | None = None
 ) -> tuple[str, dict[str, Any], list[str]]:
-    """Returns (state_hash, json_safe_snapshot, unhashed_keys). The hash
-    covers only keys that serialized natively — EVENTS.md §4's contract.
-    ``normalize`` lets an adapter blank values its framework makes up at
-    random, which no two runs would ever agree on."""
+    """Returns (state_hash, json_safe_snapshot, unhashed_keys). The hash covers
+    only keys that serialized natively. ``normalize`` lets an adapter blank
+    values its framework makes up at random, which no two runs would ever agree
+    on."""
     snapshot, unhashed_keys = serialize_state(state)
     if normalize is not None:
         snapshot = normalize(snapshot)

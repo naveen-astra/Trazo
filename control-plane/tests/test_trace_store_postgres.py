@@ -1,9 +1,9 @@
 """Integration tests for PostgresTraceStore against a live, migrated Postgres.
 
-Skipped automatically when Postgres isn't reachable (DEVELOPMENT_GUIDE.md:
-these need `make up`). test_trace_store_memory.py already proves the
-upsert-idempotency DoD against the fake; this file proves the same
-contract holds against real Postgres ON CONFLICT DO UPDATE semantics.
+Skipped automatically when Postgres isn't reachable (`make up` starts one).
+test_trace_store_memory.py already proves the upsert idempotency against the
+fake; this file proves the same contract holds against real Postgres ON
+CONFLICT DO UPDATE semantics.
 """
 
 from __future__ import annotations

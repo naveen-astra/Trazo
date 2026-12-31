@@ -1,8 +1,7 @@
-// Typed API client (API_SPEC.md "Query"/"Live") — types come from
-// types.generated.ts (`npm run gen-api-types`), never hand-written
-// (CODING_STANDARDS.md §2). When the control plane has sign-in enabled,
-// every read is authorized by an HttpOnly session cookie that same-origin
-// fetch and EventSource send on their own; this module never sees it.
+// Typed API client: types come from types.generated.ts (`npm run gen-api-types`), never
+// hand-written. When the control plane has sign-in enabled, every read is authorized by an HttpOnly
+// session cookie that same-origin fetch and EventSource send on their own; this module never sees
+// it.
 import type { components } from "./types.generated";
 
 export type RunOut = components["schemas"]["RunOut"];
@@ -142,8 +141,7 @@ export interface StatsParams {
 }
 
 /** Fleet-wide rollups for the Overview. Every number it shows is computed
- * server-side (ARCHITECTURE.md §2.3: the dashboard is a pure consumer and
- * computes no rollups of its own). */
+ * server-side (the dashboard computes no rollups of its own). */
 export function getStats(params: StatsParams = {}): Promise<StatsOut> {
   const query = new URLSearchParams();
   if (params.days) query.set("days", String(params.days));
@@ -223,22 +221,6 @@ export function listPolicyDecisionsFeed(
   return fetchJson<PolicyDecisionsFeedPage>(`/v1/policy-decisions${qs ? `?${qs}` : ""}`);
 }
 
-export interface ListRunEventsParams {
-  kind?: string;
-  cursor?: string;
-}
-
-export function listRunEvents(
-  runId: string,
-  params: ListRunEventsParams = {},
-): Promise<EventsPage> {
-  const query = new URLSearchParams();
-  if (params.kind) query.set("kind", params.kind);
-  if (params.cursor) query.set("cursor", params.cursor);
-  const qs = query.toString();
-  return fetchJson<EventsPage>(`/v1/runs/${encodeURIComponent(runId)}/events${qs ? `?${qs}` : ""}`);
-}
-
 export function listRunDetections(runId: string): Promise<DetectionsPage> {
   return fetchJson<DetectionsPage>(`/v1/runs/${encodeURIComponent(runId)}/detections`);
 }
@@ -268,10 +250,9 @@ export function getFork(forkId: string): Promise<ForkOut> {
   return fetchJson<ForkOut>(`/v1/forks/${encodeURIComponent(forkId)}`);
 }
 
-// The replay-bundle endpoint returns raw NDJSON (application/x-ndjson,
-// query.py's get_replay_bundle), not a JSON body FastAPI can generate an
-// OpenAPI schema for -- these two types are hand-written to match that
-// handler's manifest/event shape exactly (REPLAY_ENGINE.md §7).
+// The replay-bundle endpoint returns raw NDJSON (application/x-ndjson, query.py's
+// get_replay_bundle), not a JSON body FastAPI can generate an OpenAPI schema for -- these two types
+// are hand-written to match that handler's manifest/event shape exactly.
 export interface ReplayBundleManifest {
   schema: string;
   run_id: string;
@@ -345,7 +326,7 @@ export function getHealthz(): Promise<Healthz> {
   return fetchJson<Healthz>("/healthz");
 }
 
-/** True if a payload value is an offloaded-blob reference (EVENTS.md §1). */
+/** True if a payload value is an offloaded-blob reference. */
 export function isBlobRef(value: unknown): value is { $blob: string } {
   return (
     typeof value === "object" &&

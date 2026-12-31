@@ -1,4 +1,4 @@
-"""Unit tests for trazo.core.redactor (TRZ-P2-03)."""
+"""Unit tests for trazo.core.redactor."""
 
 from __future__ import annotations
 
@@ -30,8 +30,8 @@ def test_redactor__is_case_insensitive_and_substring_matched() -> None:
 
 def test_redactor__does_not_false_positive_on_llm_usage_token_counts() -> None:
     """Regression: a bare "token" pattern previously caught llm.call's
-    legitimate tokens_in/tokens_out fields (EVENTS.md §2.3), redacting
-    real usage metrics — caught via the LangGraph adapter integration test."""
+    legitimate tokens_in/tokens_out fields, redacting real usage metrics —
+    caught via the LangGraph adapter integration test."""
     redactor = Redactor()
     value = {"tokens_in": 128, "tokens_out": 24, "token_usage": {"a": 1}}
 

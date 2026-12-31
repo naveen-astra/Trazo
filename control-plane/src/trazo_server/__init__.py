@@ -1,9 +1,4 @@
-"""Trazo control plane: ingest, query, policy, and live-stream APIs.
-
-Phase 0 stub: application factory with health/readiness/metrics endpoints
-only. The real API surface is specified in API_SPEC.md and lands in
-Phase 1 (TRZ-P1-05 onward).
-"""
+"""Trazo control plane: ingest, query, policy, and live-stream APIs."""
 
 __version__ = "0.4.0"
 

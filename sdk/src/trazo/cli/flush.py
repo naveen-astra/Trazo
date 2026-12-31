@@ -1,4 +1,4 @@
-"""``trazo flush`` -- send events queued on disk now (SDK.md §2).
+"""``trazo flush`` -- send events queued on disk now.
 
 The SDK sends a server its own queued events the next time an agent runs.
 ``--all`` also sends the ones recorded for another server, or by a version

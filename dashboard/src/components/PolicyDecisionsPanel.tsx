@@ -6,9 +6,8 @@ interface PolicyDecisionsPanelProps {
   decisions: PolicyDecisionOut[];
 }
 
-// TRZ-P6-05 DoD: "Deny visible in UI with policy id + reasons". Reasons
-// are always shown inline, not behind a toggle -- a deny/escalate is exactly
-// the moment a reader needs the "why" without an extra click.
+// Reasons are always shown inline, not behind a toggle -- a deny/escalate is exactly the moment a
+// reader needs the "why" without an extra click.
 export default function PolicyDecisionsPanel({ decisions }: PolicyDecisionsPanelProps) {
   if (decisions.length === 0) return null;
 

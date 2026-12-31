@@ -1,21 +1,15 @@
-"""ULID generation for server-minted IDs (TRZ-P5-06).
+"""ULID generation for server-minted IDs.
 
-Every ID the SDK mints is a ULID (CODING_STANDARDS.md §3: ``run_``,
-``evt_``, ``stp_`` prefixes) via ``trazo.core.ulid`` — but ``sdk`` and
-``control-plane`` never cross-import (DEVELOPMENT_GUIDE.md), so a
-``detection.raised`` event minted server-side (the only event kind the
-control plane itself originates) needs its own copy of the same tiny,
-dependency-free generator. Kept byte-for-byte identical to
-``sdk/src/trazo/core/ulid.py`` on purpose — same format, same sort
-order, same "no library dependency" reasoning, and the same monotonic
-generation: within one millisecond the random component is incremented
-rather than redrawn, so ids issued back-to-back sort in issue order.
+``sdk`` and ``control-plane`` never import each other, so ids minted here need
+their own copy of the generator in ``sdk/src/trazo/core/ulid.py``. ``new_ulid``
+must behave the same in both: within one millisecond the random component is
+incremented rather than redrawn, so ids issued back-to-back sort in issue
+order.
 
-That matters here for the same reason it does in the SDK copy: these
-``evt_`` ids land in the same ``events`` table and are streamed by the
-same firehose, which pages with ``WHERE event_id > cursor``. An id that
-sorted below an already-passed cursor would be skipped from the live
-stream permanently.
+That matters because these ``evt_`` ids land in the same ``events`` table and
+are streamed by the same firehose, which pages with ``WHERE event_id >
+cursor``. An id that sorted below an already-passed cursor would be skipped
+from the live stream permanently.
 """
 
 from __future__ import annotations
@@ -87,10 +81,6 @@ def _encode(payload: bytes) -> str:
 
 def new_event_id() -> str:
     return f"evt_{new_ulid()}"
-
-
-def new_detection_id() -> str:
-    return f"det_{new_ulid()}"
 
 
 def new_fork_id() -> str:
