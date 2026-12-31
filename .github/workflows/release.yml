@@ -1,17 +1,13 @@
-# Release engineering (TRZ-P7-02). Triggered by pushing a tag matching
-# v*; builds the SDK wheel, the dashboard's static bundle, and a
-# standalone compose archive, then attaches all three to a GitHub
-# Release. Two safety gates run before anything is built: every
-# package's own declared version must match the tag exactly
-# (scripts/check_release_versions.py), and the frozen event schema must
-# not have drifted since the previous tag without a version bump
-# (scripts/check_schema_version_bump.py, same script ci.yml already
-# runs per-PR against origin/main -- here against the last release
-# instead). Release notes are GitHub's own auto-generated changelog
-# (commits/PRs merged since the previous tag), not a hand-maintained
-# file: CHANGELOG.md is one of this repo's internal-planning-doc
-# exclusions (.gitignore) and isn't published, so nothing here can
-# depend on it existing in the checked-out tree.
+# Release engineering. Triggered by pushing a tag matching v*; builds the SDK
+# wheel, the dashboard's static bundle, and a standalone compose archive, then
+# attaches all three to a GitHub Release. Two safety gates run before anything
+# is built: every package's own declared version must match the tag exactly
+# (scripts/check_release_versions.py), and the frozen event schema must not
+# have drifted since the previous tag without a version bump
+# (scripts/check_schema_version_bump.py, same script ci.yml already runs per-PR
+# against origin/main -- here against the last release instead). Release notes
+# are GitHub's own auto-generated changelog (commits/PRs merged since the
+# previous tag), not a hand-maintained file.
 name: release
 
 on:
