@@ -544,6 +544,34 @@ def step_policy_blocks(pauses: bool) -> None:
     pause(pauses, "Check the Policy page in the dashboard, then press Enter...")
 
 
+def step_loop_is_stopped(pauses: bool) -> None:
+    info("injecting the same loop again, now with policy enforcement ON and the")
+    info("agent slowed to one turn a second, about the pace of a real model...")
+    proc = run(
+        [
+            *UV_RUN,
+            "demos/research-assistant/chaos_run.py",
+            "loop",
+            "--delay",
+            "1",
+            "--endpoint",
+            CONTROL_PLANE,
+        ],
+        env={"TRAZO_POLICY_MODE": "enforce"},
+        check=False,  # PolicyDenied propagating IS the success case here
+    )
+    combined = proc.stdout + proc.stderr
+
+    if "PolicyDenied" not in combined or "active_detection_gate" not in combined:
+        raise DemoFailed(
+            "expected the looping run to be stopped by active_detection_gate, "
+            "but it wasn't -- the detection never reached the policy"
+        )
+    ok("the loop was detected mid-run and its next web search was denied")
+    info(f"see the detection and the denial at {DASHBOARD}/policy")
+    pause(pauses, "Check the Policy page in the dashboard, then press Enter...")
+
+
 def step_replay_verifies(run_id: str, pauses: bool) -> None:
     info(f"replaying the clean run ({run_id}) with recorded boundaries")
     info("substituted back in, and comparing state hashes step by step...")
@@ -611,7 +639,7 @@ def main() -> int:
     print("  worker, governed by a real OPA policy engine, and replayed for real.")
     print("  Nothing here is mocked or pre-recorded.")
 
-    total = 5
+    total = 6
     try:
         step(1, total, "Bring the stack up")
         ensure_docker()
@@ -631,7 +659,10 @@ def main() -> int:
         step(4, total, "A cost-cap policy blocks an over-budget call inline")
         step_policy_blocks(pauses)
 
-        step(5, total, "Replay the clean run and verify state fidelity")
+        step(5, total, "A detected loop is cut off from the outside world")
+        step_loop_is_stopped(pauses)
+
+        step(6, total, "Replay the clean run and verify state fidelity")
         step_replay_verifies(clean_run_id, pauses)
 
     except DemoFailed as exc:
@@ -660,6 +691,7 @@ def main() -> int:
     print("    - a real LangGraph agent traced into Postgres through Redis Streams")
     print("    - the loop detector scoring a live run off the event bus")
     print("    - OPA denying an over-budget tool call before it executed")
+    print("    - a detected loop denied any further external tool calls")
     print("    - replay reproducing the run at 100% state fidelity, 0 divergences")
     print()
     print("  The stack stays up so you can explore. Stop it with STOP_DEMO.bat")
