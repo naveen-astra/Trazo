@@ -88,33 +88,52 @@ isn't really detecting anything can still look decent on raw recall, which
 is exactly why RQ2/RQ3 report precision, recall, *and* FPR together rather
 than any one number alone.
 
-## A real model, held out
+## Real models, held out
 
 The corpus above is scripted, and the detectors were tuned on it. `live/` is the
-check against that: a LangGraph agent whose every tool call Qwen2.5 3B chose, on
-a wiki it had to search, with faults put into the world around it and never into
-its behaviour. Thresholds were left as shipped.
+check against that: an agent whose every tool call a real model chose, on a wiki it
+had to search, with faults put into the world around it and never into its
+behaviour. Thresholds were left as shipped, and what counts as stuck was fixed
+before any counted run.
 
 ```bash
 ollama pull qwen2.5:3b
 uv run --project sdk --extra langgraph python benchmark/live/run_live.py
+uv run --project sdk --extra langgraph --extra crewai \
+    python benchmark/live/run_live.py --framework crewai
 ```
 
-It takes about 20 minutes on a 6 GB laptop GPU, carries on if interrupted, and
-writes `live/results-<model>.md`. The committed run, 96 recordings:
+`--model llama3.2:3b` runs the second model. One set takes 20 to 45 minutes on a
+6 GB laptop GPU, carries on if interrupted, and writes `live/results-*.md`. The
+committed runs:
 
-| Question | Result (95% interval) |
+| Model and framework | Replayed exactly | Stuck runs flagged | Healthy runs flagged |
+|---|---|---|---|
+| [Qwen2.5 3B, LangGraph](live/results-qwen2.5-3b.md) | 144/144 | 14/49 | 0/38 |
+| [Qwen2.5 3B, CrewAI](live/results-crewai-qwen2.5-3b.md) | 96/96 | 16/18 | 0/24 |
+| [Llama 3.2 3B, LangGraph](live/results-llama3.2-3b.md) | 144/144 | 21/62 | 0/33 |
+| [Llama 3.2 3B, CrewAI](live/results-crewai-llama3.2-3b.md) | 96/96 | 14/23 | 0/24 |
+| All (95% interval) | 480/480 (99% to 100%) | 65/152 (35% to 51%) | 0/119 (0% to 3%) |
+
+A healthy run is one with working lookups that did not get stuck. Two other runs,
+with lost history, were flagged without meeting the definition of stuck, so 65 of
+67 flagged runs were stuck.
+
+The share of stuck runs flagged depends on how the agent gets stuck, so the total
+reflects this mix of faults and is not an accuracy to expect elsewhere:
+
+| How the agent gets stuck | Flagged |
 |---|---|
-| Runs replayed exactly, with no real call | 96/96 (96% to 100%) |
-| Stuck runs flagged | 14/15 (70% to 99%) |
-| Clean runs flagged | 0/24 (0% to 14%) |
+| It loses its history (`lost_history`, both frameworks) | 55/79 (59% to 79%) |
+| Its answers are sent back until it has read a page (`must_cite`, LangGraph only) | 10/73 (8% to 23%) |
 
-Every stuck run was a loop caused by lost context. When lookups stopped working
-the model gave up rather than thrash, so `thrash` remains untested on a real
-model.
+In the second case the agent alternates between answering without a source and
+rewording its lookup, so calls rarely repeat and few are made. When lookups fail
+and nothing sends the answer back, both models gave up, usually after one, and never
+got stuck. `thrash` fired on 5 runs, all of them flagged by `loop` too.
 
 ## Threats to validity
 
 The demo agents are scripted, the detector thresholds were chosen on this same
-corpus, and the real-model runs cover one small model. Each results file states
-its own limits.
+corpus, and the real-model runs cover two small models and one kind of agent. Each
+results file states its own limits.
