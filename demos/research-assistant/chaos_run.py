@@ -23,6 +23,7 @@ import argparse
 import contextlib
 import os
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -136,6 +137,24 @@ def _inject_drift() -> Iterator[dict[str, Any]]:
         agent.ask_synthesize = original_ask_synthesize
 
 
+@contextlib.contextmanager
+def _paced(seconds: float) -> Iterator[None]:
+    """Make each planning call take ``seconds``. Scripted answers are instant,
+    so without this a run is over before a detector can report on it."""
+    original_fixture = llm._fixture
+
+    def _slow_fixture(name: str, kwargs: dict[str, object]) -> dict[str, object]:
+        if name == "ask_plan":
+            time.sleep(seconds)
+        return original_fixture(name, kwargs)
+
+    llm._fixture = _slow_fixture
+    try:
+        yield
+    finally:
+        llm._fixture = original_fixture
+
+
 _INJECTORS = {
     "loop": _inject_loop,
     "budget": _inject_budget,
@@ -153,6 +172,12 @@ def main() -> int:
     parser.add_argument(
         "--endpoint", default=os.environ.get("TRAZO_ENDPOINT", "http://localhost:8420")
     )
+    parser.add_argument(
+        "--delay",
+        type=float,
+        default=0.0,
+        help="seconds each planning call takes, as a real model would (default 0)",
+    )
     args = parser.parse_args()
 
     trazo.init(
@@ -161,7 +186,7 @@ def main() -> int:
         api_key=os.environ.get("TRAZO_API_KEY", "dev-change-me"),
     )
 
-    with _INJECTORS[args.fault]() as tags:
+    with _INJECTORS[args.fault]() as tags, _paced(args.delay):
         graph = agent.build_graph(target_iterations=_INJECTED_TARGET_ITERATIONS)
         traced = instrument(graph, tags={"injected_failure": tags})
         try:
