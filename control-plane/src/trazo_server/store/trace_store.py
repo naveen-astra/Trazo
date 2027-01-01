@@ -191,6 +191,12 @@ class TraceStore(Protocol):
         """List one run's detections, most recently raised first."""
         ...
 
+    async def list_detectors_fired(self, run_id: str) -> list[str]:
+        """The distinct detectors that have fired on a run, sorted. Read before
+        every policy decision, so it must not fetch the detections themselves:
+        a stuck run raises one per repeat."""
+        ...
+
     async def insert_policy_decision(self, decision: PolicyDecisionRow) -> None:
         """Insert one row into the ``policy_decisions`` projection table,
         idempotent on ``decision_id`` (a bus redelivery after a crash
