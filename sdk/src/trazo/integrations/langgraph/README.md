@@ -54,8 +54,15 @@ polling:
 
 ## Known limitations
 
-- **`.invoke()` only.** `.stream()`/`.astream()` pass-through
-  instrumentation is not supported yet.
+- **Recorded: `invoke`, `ainvoke`, `stream`, `astream` and
+  `astream_events` (v1 and v2).** Other ways of running the graph, such as
+  `batch` or `as_tool`, raise `NotRecordedError` instead of running it with
+  no trace and no policy checks. Call them on the original graph to run it
+  without Trazo.
+- **The async methods need Python 3.11.** On 3.10 LangGraph cannot connect an
+  async node's calls to their run, so they raise `NotRecordedError` too.
+- **Replay returns each streamed answer as one chunk**, because a recording
+  holds the whole answer and not how it was split.
 - **`side_effect_class` defaults to `"external"`** for every tool call.
   LangChain's tool-call callbacks don't expose enough metadata to
   classify a tool as `read`/`write`/`external` automatically; `external`
@@ -70,7 +77,3 @@ polling:
 - **`provider` is the model class's Python name** (e.g. `ChatOpenAI`), not
   a normalized string like `openai` — LangChain's callback `serialized`
   payload doesn't carry a normalized provider id.
-- **Single-threaded, synchronous graphs only.** Parallel LangGraph
-  branches are handled correctly for step/state capture (each gets its
-  own tracked step via its own `run_id`), but this hasn't been exercised
-  against `ainvoke`/async node functions.

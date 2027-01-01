@@ -218,6 +218,18 @@ class run_scope:
             _run_context_var.reset(self._token)
 
 
+@contextmanager
+def resumed_run(run: RunContext) -> Iterator[None]:
+    """Make ``run`` the current run again. A streamed run is entered once per
+    chunk, so that it is not still the current run in the caller's code while
+    the caller is handling that chunk."""
+    token = _run_context_var.set(run)
+    try:
+        yield
+    finally:
+        _run_context_var.reset(token)
+
+
 class step_scope:
     """Context manager pushing one step_id onto the step stack for its
     duration — nested calls stack correctly; ``current_step_id()`` always
