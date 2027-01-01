@@ -358,9 +358,7 @@ class TrazoCallbackHandler(BaseCallbackHandler):
             message_text = getattr(generation, "text", "") or ""
             response_message = getattr(generation, "message", None)
 
-        usage = (response.llm_output or {}).get("token_usage", {}) or {}
-        tokens_in = int(usage.get("prompt_tokens", 0) or 0)
-        tokens_out = int(usage.get("completion_tokens", 0) or 0)
+        tokens_in, tokens_out = _token_usage(response, response_message)
 
         result = {
             "response": to_json_safe(response_message)
@@ -520,6 +518,23 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         node_name = step.node_name if step is not None else None
         with optional_step_scope(step_id), optional_agent_scope(node_name):
             self._recorder.boundary(kind, inputs, lambda: result)
+
+
+def _token_usage(response: LLMResult, message: Any) -> tuple[int, int]:
+    """Tokens in and out. The message's own count comes first: every provider
+    fills it in, and a streamed answer has nothing else. ``llm_output`` is
+    OpenAI's older form."""
+    usage = getattr(message, "usage_metadata", None)
+    if usage:
+        return (
+            int(usage.get("input_tokens", 0) or 0),
+            int(usage.get("output_tokens", 0) or 0),
+        )
+    usage = (response.llm_output or {}).get("token_usage") or {}
+    return (
+        int(usage.get("prompt_tokens", 0) or 0),
+        int(usage.get("completion_tokens", 0) or 0),
+    )
 
 
 def _provider_and_model(
