@@ -43,6 +43,10 @@
 
 ## Policy enforcement
 
+- **A detection takes a moment to reach policy.** Events are sent in batches every
+  half second and scored in the background, so an agent can make another call or
+  two after the one that completed a loop. An agent that makes many calls a second
+  can finish before the loop is flagged.
 - **CrewAI crews continue after a denial.** CrewAI catches tool exceptions and
   shows them to the agent. The denied tool never runs, but `kickoff()` raises
   `PolicyDenied` only once the crew stops.

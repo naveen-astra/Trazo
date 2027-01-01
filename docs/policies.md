@@ -37,9 +37,15 @@ The input document available to every policy:
 }
 ```
 
+`active_detections` lists the detectors that have fired on the run so far. The
+control plane fills it in, and a detector stays listed until the run ends. The
+included `active_detection.rego` uses it to deny external tool calls once a loop
+has been detected.
+
 Rules contribute to `deny` or `escalate` sets. Any non-empty `deny` produces a
 `deny` decision, which the SDK surfaces by raising `PolicyDenied` before the
-governed call runs.
+governed call runs. Every governed call is evaluated again, even one identical
+to the last, because the answer can change as the run goes on.
 
 Enable enforcement at runtime:
 
