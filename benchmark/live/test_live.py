@@ -53,19 +53,27 @@ def says(monkeypatch: pytest.MonkeyPatch) -> Callable[[Callable[[int], Any]], No
     return install
 
 
-def _run(condition: str, task: int = 0) -> run_live.LiveResult:
-    model = live_agent.OllamaChat(model="m")
-    return run_live.score_run(run_live.record_run(model, task, condition))
+def _run(
+    condition: str, task: int = 0, framework: str = "langgraph"
+) -> run_live.LiveResult:
+    model = {"model": "m", "base_url": "http://unused.invalid"}
+    return run_live.score_run(run_live.record_run(model, task, condition, framework))
 
 
-def test_score_run__a_good_run_is_right_unflagged_and_replays(says: Any) -> None:
+FRAMEWORKS = pytest.mark.parametrize("framework", list(run_live.FRAMEWORKS))
+
+
+@FRAMEWORKS
+def test_score_run__a_good_run_is_right_unflagged_and_replays(
+    says: Any, framework: str
+) -> None:
     replies = [
         ("search_wiki", {"query": "billing port"}),
         ("read_page", {"title": "Billing service"}),
         "It runs on port 7410.",
     ]
     says(lambda turn: replies[turn])
-    result = _run("clean")
+    result = _run("clean", framework=framework)
     assert (result.answered, result.right, result.stuck) == (True, True, False)
     assert result.detectors == ()
     assert result.lookups == 2
@@ -73,9 +81,15 @@ def test_score_run__a_good_run_is_right_unflagged_and_replays(says: Any) -> None
     assert result.divergences == 0
 
 
-def test_score_run__repeating_one_search_is_stuck_and_a_loop(says: Any) -> None:
-    says(lambda _turn: ("search_wiki", {"query": "port"}))
-    result = _run("lost_history")
+@FRAMEWORKS
+def test_score_run__repeating_one_search_is_stuck_and_a_loop(
+    says: Any, framework: str
+) -> None:
+    """Asked for a last answer once it is out of turns, a CrewAI agent gives
+    one; that does not count."""
+    n = live_agent.MAX_TURNS
+    says(lambda turn: ("search_wiki", {"query": "port"}) if turn < n else "No idea.")
+    result = _run("lost_history", framework=framework)
     assert result.stuck and not result.answered
     assert "loop" in result.detectors
     assert result.divergences == 0
@@ -86,6 +100,51 @@ def test_score_run__giving_up_early_is_not_stuck(says: Any) -> None:
     says(lambda turn: replies[turn])
     result = _run("dead_search")
     assert result.answered and not result.right and not result.stuck
+
+
+def test_must_cite__sends_an_answer_back_until_a_page_was_read(says: Any) -> None:
+    replies = [
+        "Port 7410.",
+        ("read_page", {"title": "No such page"}),
+        "Port 7410.",
+        ("read_page", {"title": "Billing service"}),
+        "Port 7410.",
+    ]
+    says(lambda turn: replies[turn])
+    result = _run("must_cite")
+    assert result.answered and result.right and not result.stuck
+    assert result.lookups == 2
+    assert result.divergences == 0
+
+
+def test_must_cite__with_dead_lookups_never_ends_in_an_answer(says: Any) -> None:
+    says(lambda _turn: "Port 7410.")
+    result = _run("must_cite_dead_search")
+    assert result.stuck and not result.answered and not result.right
+
+
+def test_lost_history__shows_the_model_only_the_question(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for framework in run_live.FRAMEWORKS:
+        seen: list[int] = []
+
+        def post(
+            url: str, *, json: Any, seen: list[int] = seen, **_kwargs: Any
+        ) -> httpx.Response:
+            seen.append(len(json["messages"]))
+            call = {"function": {"name": "search_wiki", "arguments": {"query": "x"}}}
+            message: Any = {"content": "", "tool_calls": [call]}
+            if len(seen) == 3:
+                message = {"content": "Done."}
+            return httpx.Response(
+                200, json={"message": message}, request=httpx.Request("POST", url)
+            )
+
+        monkeypatch.setattr(live_agent.httpx, "post", post)
+        model = {"model": "m", "base_url": "http://unused.invalid"}
+        run_live.record_run(model, 0, "lost_history", framework)
+        assert seen == [2, 2, 2], framework
 
 
 def test_stuck__does_not_need_a_repeat(says: Any) -> None:
@@ -131,7 +190,9 @@ def test_main__reuses_recordings_and_writes_a_report(says: Any, tmp_path: Path) 
     assert len(first) == len(live_agent.CONDITIONS)
     assert run_live.main(["--tasks", "1", *options]) == 0
     assert {p.name: p.read_bytes() for p in (tmp_path / "runs").iterdir()} == first
-    assert "| Replayed exactly | 4/4" in (tmp_path / "r.md").read_text("utf-8")
+    assert f"| Replayed exactly | {len(first)}/{len(first)}" in (
+        tmp_path / "r.md"
+    ).read_text("utf-8")
 
 
 def test_render_report__names_what_was_not_tested(says: Any) -> None:

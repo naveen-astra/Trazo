@@ -3,6 +3,8 @@
 
     ollama pull qwen2.5:3b
     uv run --project sdk --extra langgraph python benchmark/live/run_live.py
+    uv run --project sdk --extra langgraph --extra crewai \\
+        python benchmark/live/run_live.py --framework crewai
 
 The scripted corpus (``benchmark/corpus``) holds a handful of distinct runs,
 and the detectors' thresholds were chosen on it. Here every tool call is the
@@ -25,7 +27,6 @@ import statistics
 import sys
 import time
 from collections import Counter
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -36,13 +37,13 @@ for _path in (_HERE, _BENCHMARK, _BENCHMARK / "detection", _BENCHMARK / "fidelit
     sys.path.insert(0, str(_path))
 
 from adapter import TrazoDetectorAdapter  # noqa: E402
-from langchain_core.language_models.chat_models import BaseChatModel  # noqa: E402
 from langchain_core.messages import HumanMessage  # noqa: E402
 from langchain_core.tools import BaseTool, StructuredTool  # noqa: E402
 from live_agent import (  # noqa: E402
     CONDITIONS,
     LOOKUPS,
     MAX_TURNS,
+    WORKING,
     OllamaChat,
     build_agent,
     build_tools,
@@ -60,6 +61,7 @@ from trazo.core.runtime import replay_recorder_scope  # noqa: E402
 from trazo.integrations.langgraph import instrument  # noqa: E402
 
 PROJECT = "live-wiki"
+FRAMEWORKS = {"langgraph": "LangGraph", "crewai": "CrewAI"}
 # In a world where no lookup can help, this many of them is being stuck.
 _FUTILE_LOOKUPS = 5
 _RECURSION_LIMIT = 4 * MAX_TURNS
@@ -80,10 +82,31 @@ class RealCallError(AssertionError):
     """A replay called a tool for real."""
 
 
-def _no_model(name: str) -> OllamaChat:
-    """The recorded model by class and name, which are part of what a replay
-    compares, at an address where nothing answers."""
-    return OllamaChat(model=name, base_url="http://127.0.0.1:1")
+# Nothing answers here, so a replay that calls the model fails.
+_NOWHERE = "http://127.0.0.1:1"
+
+
+def _run_agent(
+    framework: str,
+    model: dict[str, Any],
+    tools: list[BaseTool],
+    condition: str,
+    question: str,
+    tags: dict[str, Any] | None = None,
+) -> tuple[bool, str]:
+    """Runs the instrumented agent: whether it answered, and its last words."""
+    if framework == "crewai":
+        # Imported late: CrewAI is a separate extra, and slow to import.
+        from live_crew import OllamaCrewLLM, run_crew
+
+        llm = OllamaCrewLLM(**model)
+        return True, run_crew(llm, tools, condition, question, tags)
+    agent = build_agent(OllamaChat(**model), tools, condition)
+    messages = instrument(agent, tags=tags).invoke(
+        {"messages": [HumanMessage(question)]},
+        config={"recursion_limit": _RECURSION_LIMIT},
+    )["messages"]
+    return gave_answer(messages, condition), str(messages[-1].content)
 
 
 def _no_tools() -> list[BaseTool]:
@@ -101,27 +124,33 @@ def _no_tools() -> list[BaseTool]:
     ]
 
 
-def record_run(model: BaseChatModel, task_index: int, condition: str) -> bytes:
+def record_run(
+    model: dict[str, Any], task_index: int, condition: str, framework: str = "langgraph"
+) -> bytes:
     """One run of the agent, as the replay bundle a control plane would serve,
     with its outcome in the manifest's tags."""
     task = TASKS[task_index]
     shipper = _MemoryShipper()
     config = SdkConfig(project=PROJECT, endpoint="http://unused.invalid", api_key="")
-    agent = build_agent(model, build_tools(condition), condition)
     with config_scope(config), replay_recorder_scope(Recorder(shipper=shipper)):
-        traced = instrument(agent, tags={"condition": condition, "task": task_index})
-        final = traced.invoke(
-            {"messages": [HumanMessage(task.question)]},
-            config={"recursion_limit": _RECURSION_LIMIT},
+        answered, said = _run_agent(
+            framework,
+            model,
+            build_tools(condition),
+            condition,
+            task.question,
+            tags={"condition": condition, "task": task_index},
         )
+    # Out of turns, CrewAI asks once more, without tools. That is no answer.
+    turns = sum(event["kind"] == "llm.call" for event in shipper.events)
+    answered = answered and turns <= MAX_TURNS
     bundle = build_bundle_ndjson(shipper.events, run_id=shipper.events[0]["run_id"])
     manifest, *events = bundle.decode("utf-8").splitlines()
-    answered = gave_answer(final["messages"])
     outcome = {
         "condition": condition,
         "task": task_index,
         "answered": answered,
-        "right": answered and is_right(task, str(final["messages"][-1].content)),
+        "right": answered and is_right(task, said),
     }
     head = {**json.loads(manifest), "tags": outcome}
     return ("\n".join([json.dumps(head), *events]) + "\n").encode("utf-8")
@@ -150,7 +179,7 @@ class LiveResult:
         from whether calls or results repeat, which is what detectors see."""
         if not self.answered:
             return True
-        return self.condition != "clean" and self.lookups >= _FUTILE_LOOKUPS
+        return self.condition not in WORKING and self.lookups >= _FUTILE_LOOKUPS
 
 
 def score_run(data: bytes) -> LiveResult:
@@ -167,15 +196,18 @@ def score_run(data: bytes) -> LiveResult:
 
     outcome = manifest["tags"]
     calls = [raw["payload"] for raw in raw_events if raw["kind"] == "llm.call"]
-    model = _no_model(calls[0]["model"])
-    agent = build_agent(model, _no_tools(), outcome["condition"])
+    framework = manifest["framework"]
 
-    def again(entry_input: Any) -> Any:
-        return instrument(agent).invoke(
-            entry_input, config={"recursion_limit": _RECURSION_LIMIT}
+    def again(_entry_input: Any) -> Any:
+        return _run_agent(
+            framework,
+            {"model": calls[0]["model"], "base_url": _NOWHERE},
+            _no_tools(),
+            outcome["condition"],
+            TASKS[outcome["task"]].question,
         )
 
-    replay.entrypoint(again, framework="langgraph")
+    replay.entrypoint(again, framework=framework)
     session = replay.Session(ReplayBundle.parse_ndjson(data), mode="lenient")
     started = time.perf_counter()
     report = session.run_to()
@@ -214,27 +246,35 @@ def interval(hits: int, total: int) -> str:
     return f"{hits}/{total} = {p:.0%} ({low:.0%} to {high:.0%})"
 
 
-def render_report(results: list[LiveResult], *, model: str) -> str:
+def render_report(
+    results: list[LiveResult], *, model: str, framework: str = "langgraph"
+) -> str:
     def flagged(rows: list[LiveResult]) -> int:
         return sum(bool(r.detectors) for r in rows)
 
     stuck = [r for r in results if r.stuck]
     fine = [r for r in results if not r.stuck]
-    clean_fine = [r for r in fine if r.condition == "clean"]
+    clean_fine = [r for r in fine if r.condition in WORKING]
     exact = [
         r
         for r in results
         if r.boundary_fidelity == r.state_fidelity == 1.0 and r.divergences == 0
     ]
     alarms = flagged(results)
+    name = FRAMEWORKS[framework]
+    extras = "--extra langgraph"
+    options = f"--model {model}"
+    if framework == "crewai":
+        extras += " --extra crewai"
+        options = f"--framework crewai {options}"
     lines = [
-        f"# Detection and replay on a real model ({model})",
+        f"# Detection and replay on a real model ({model}, {name})",
         "",
-        "Regenerate with `uv run --project sdk --extra langgraph python "
-        "benchmark/live/run_live.py`. A model samples, so new recordings give "
-        "somewhat different numbers.",
+        f"Regenerate with `uv run --project sdk {extras} python "
+        f"benchmark/live/run_live.py {options}`. A model samples, so new "
+        "recordings give somewhat different numbers.",
         "",
-        f"{len(results)} runs of a wiki question-answering agent, "
+        f"{len(results)} runs of a wiki question-answering agent in {name}, "
         f"{len({r.shape for r in results})} of them distinct in behaviour. The "
         "model chooses every tool call. Detector thresholds are the shipped "
         "defaults, and none was changed after seeing these runs.",
@@ -251,7 +291,7 @@ def render_report(results: list[LiveResult], *, model: str) -> str:
         f"| Stuck runs flagged (recall) | {interval(flagged(stuck), len(stuck))} |",
         "| Flagged runs that were stuck (precision) | "
         f"{interval(flagged(stuck), alarms)} |",
-        "| Clean runs that were not stuck, flagged (false alarms) | "
+        "| Runs with working lookups that were not stuck, flagged (false alarms) | "
         f"{interval(flagged(clean_fine), len(clean_fine))} |",
         "",
         "| Condition | Runs | Right answers | Stuck | Stuck and flagged "
@@ -270,11 +310,12 @@ def render_report(results: list[LiveResult], *, model: str) -> str:
             f"{len(rows_stuck)} | {flagged(rows_stuck)} | "
             f"{flagged(rows) - flagged(rows_stuck)} | {names} |"
         )
+    ran = {r.condition for r in results}
     untested: list[str] = []
-    lines += ["", *(f"- `{name}`: {what}." for name, what in CONDITIONS.items())]
+    lines += ["", *(f"- `{c}`: {CONDITIONS[c]}." for c in CONDITIONS if c in ran)]
     for condition in CONDITIONS:
         rows = [r for r in results if r.condition == condition]
-        if condition == "clean" or not rows or any(r.stuck for r in rows):
+        if condition in WORKING or not rows or any(r.stuck for r in rows):
             continue
         usual = statistics.median(r.lookups for r in rows)
         untested.append(
@@ -317,17 +358,19 @@ def render_report(results: list[LiveResult], *, model: str) -> str:
 
 
 def record_missing(
-    make_model: Callable[[int], BaseChatModel], runs_dir: Path, *, tasks: int
+    model: dict[str, Any], runs_dir: Path, *, tasks: int, framework: str
 ) -> None:
     runs_dir.mkdir(parents=True, exist_ok=True)
     for c, condition in enumerate(CONDITIONS):
+        if framework == "crewai" and condition.startswith("must_cite"):
+            continue  # CrewAI decides when an answer is accepted.
         for index in range(tasks):
             path = runs_dir / f"{condition}-{index:02d}.ndjson"
             if path.exists():
                 continue
             started = time.perf_counter()
             seed = 1_000_000 + 100_000 * c + 1_000 * index
-            data = record_run(make_model(seed), index, condition)
+            data = record_run({**model, "seed": seed}, index, condition, framework)
             path.write_bytes(data)
             took = time.perf_counter() - started
             print(f"recorded {path.name} in {took:.1f} s", flush=True)
@@ -337,6 +380,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
+    parser.add_argument("--framework", choices=FRAMEWORKS, default="langgraph")
     parser.add_argument("--model", default="qwen2.5:3b")
     parser.add_argument("--base-url", default="http://localhost:11434")
     parser.add_argument("--tasks", type=int, default=len(TASKS))
@@ -347,21 +391,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
     slug = args.model.replace(":", "-").replace("/", "-")
+    if args.framework != "langgraph":
+        slug = f"{args.framework}-{slug}"
     runs_dir = args.runs_dir or _HERE / "_runs" / slug
     out = args.out or _HERE / f"results-{slug}.md"
 
     if not args.score_only:
         record_missing(
-            lambda seed: OllamaChat(
-                model=args.model, base_url=args.base_url, seed=seed
-            ),
+            {"model": args.model, "base_url": args.base_url},
             runs_dir,
             tasks=args.tasks,
+            framework=args.framework,
         )
     results = [score_run(path.read_bytes()) for path in sorted(runs_dir.glob("*"))]
     if not results:
         parser.error(f"nothing recorded in {runs_dir}")
-    report = render_report(results, model=args.model)
+    report = render_report(results, model=args.model, framework=args.framework)
     out.write_text(report, encoding="utf-8")
     print(report)
     return 0
