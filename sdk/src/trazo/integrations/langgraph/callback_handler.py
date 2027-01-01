@@ -28,7 +28,11 @@ against langgraph 0.2.76 / langchain-core 0.3.86, not assumed):
 
 from __future__ import annotations
 
+import itertools
+import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -67,6 +71,20 @@ def without_message_ids(value: Any) -> Any:
     return cleaned
 
 
+_STOPS_THE_AGENT = "_trazo_stops_the_agent"
+
+
+@contextmanager
+def _stops_the_agent() -> Iterator[None]:
+    """An exception raised in here is meant for the agent, not a fault in the
+    SDK. See ``TrazoCallbackHandler.raise_error``."""
+    try:
+        yield
+    except Exception as exc:
+        setattr(exc, _STOPS_THE_AGENT, True)
+        raise
+
+
 @dataclass
 class _StepState:
     step_id: str
@@ -101,15 +119,12 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         self._active_steps: dict[UUID, _StepState] = {}
         self._llm_calls: dict[UUID, _InFlightLlmCall] = {}
         self._tool_calls: dict[UUID, _InFlightToolCall] = {}
-        self._step_index = 0
-        self._armed_for_raise = False
+        self._step_indexes = itertools.count()
         # Replay only: recorded answers waiting for replay_intercept.py to
         # hand them to the call that asked, by LangChain run id.
         self._answers: dict[UUID, dict[str, Any]] = {}
         # Forks only: calls that are being made for real.
         self._live: dict[UUID, ForkCall] = {}
-
-        self.step_count = 0
 
     @property
     def raise_error(self) -> bool:  # type: ignore[override]
@@ -123,11 +138,16 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         Overridden as a *read-only* property (base class default: a plain
         writable ``False`` attribute, hence the ``type: ignore`` — LangChain
         only ever reads this attribute, never assigns to it, so narrowing it to
-        read-only here is safe in practice) so it's true *only* for the exact
-        instant a ``*_start`` callback is raising a ``PolicyDenied`` or a
-        ``ReplayDivergence`` — everything else must keep failing silently (the
-        SDK must never crash the host agent except for those two)."""
-        return self._armed_for_raise
+        read-only here is safe in practice) so it's true *only* for an
+        exception raised on purpose, inside ``_stops_the_agent`` — everything
+        else must keep failing silently (the SDK must never crash the host
+        agent except for those).
+
+        LangChain reads it while handling the exception, so the answer comes
+        from that exception. A flag on the handler would be shared by every
+        call in flight: an allowed tool starting at the wrong moment cleared
+        it, and the denied one beside it ran."""
+        return getattr(sys.exc_info()[1], _STOPS_THE_AGENT, False)
 
     # ---- replay: answering calls from the recording ----
 
@@ -140,11 +160,10 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         answer; False if a fork is to make it for real. Raises
         ``ReplayDivergence`` or ``ForkStopped`` before anything real can
         run."""
-        self._armed_for_raise = True
-        if self._recorder.substituter is None:
-            raise ReplayNotConfiguredError("replaying without a Substituter")
-        answer = self._recorder.substituter.answer(kind, inputs)
-        self._armed_for_raise = False
+        with _stops_the_agent():
+            if self._recorder.substituter is None:
+                raise ReplayNotConfiguredError("replaying without a Substituter")
+            answer = self._recorder.substituter.answer(kind, inputs)
         if isinstance(answer, ForkCall):
             self._live[run_id] = answer
             return False
@@ -208,12 +227,10 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         step = _StepState(
             step_id=step_id,
             node_name=node_name,
-            index=self._step_index,
+            index=next(self._step_indexes),
             started_at=time.monotonic(),
         )
         self._active_steps[run_id] = step
-        self._step_index += 1
-        self.step_count += 1
 
         payload: dict[str, Any] = {
             "name": node_name,
@@ -258,7 +275,6 @@ class TrazoCallbackHandler(BaseCallbackHandler):
     def _finish_step(
         self, step: _StepState, outputs: dict[str, Any] | None, *, status: str
     ) -> None:
-        self.step_count += 1
         duration_ms = (time.monotonic() - step.started_at) * 1000
         after_hash, after_snapshot, after_unhashed = hash_state(
             outputs or {}, normalize=without_message_ids
@@ -320,8 +336,8 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         has no answer for one and must not call it."""
         if self.is_replaying:
             _provider, model = _provider_and_model(serialized, kwargs, metadata)
-            self._armed_for_raise = True
-            raise self.refuse_llm(model, "text-completion models are not recorded")
+            with _stops_the_agent():
+                raise self.refuse_llm(model, "text-completion models are not recorded")
 
     def on_llm_end(
         self,
@@ -397,23 +413,14 @@ class TrazoCallbackHandler(BaseCallbackHandler):
         # Raising PolicyDenied here, before the tool ever runs, is what makes
         # "the blocked call never executes" true -- on_tool_start fires before
         # LangChain dispatches to the tool's own _run/_arun.
-        # ``_armed_for_raise`` is deliberately reset only on the *success* path
-        # below, never in a finally: a finally runs during the raising call's
-        # own stack unwinding, i.e. before LangChain's handle_event gets to
-        # check handler.raise_error at all -- disarming there would reset the
-        # flag a moment too early and the exception would go right back to
-        # being silently logged (this was tried and empirically failed while
-        # building this; see the raise_error property's docstring for the
-        # mechanism).
         if self._policy_hook is not None:
-            self._armed_for_raise = True
-            self._policy_hook.check(
-                kind="tool.call",
-                tool_name=tool_name,
-                args=json_safe_args if isinstance(json_safe_args, dict) else {},
-                side_effect_class=side_effect_class,
-            )
-            self._armed_for_raise = False
+            with _stops_the_agent():
+                self._policy_hook.check(
+                    kind="tool.call",
+                    tool_name=tool_name,
+                    args=json_safe_args if isinstance(json_safe_args, dict) else {},
+                    side_effect_class=side_effect_class,
+                )
 
         call_inputs = {
             "tool_name": tool_name,
