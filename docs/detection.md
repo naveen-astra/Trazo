@@ -91,11 +91,18 @@ identical: each 50-run class contains only two distinct behaviours, one per
 demo. The detectors' thresholds were also chosen on this same corpus. The 25% of
 faulty runs that go unflagged are the drift runs, which no rule detector targets.
 
-**Held-out runs with a real model.** On 96 runs driven by Qwen2.5 3B, which were
-not used for tuning, 14 of 15 stuck runs were flagged, none of 24 clean runs was,
-and all 96 replayed exactly. Every stuck run was a loop, so this says nothing
-about `thrash` or `budget`. See the
-[report](../benchmark/live/results-qwen2.5-3b.md).
+**Held-out runs with real models.** On 480 runs driven by Qwen2.5 3B and Llama 3.2
+3B, which were not used for tuning, 65 of 152 stuck runs were flagged and none of
+119 healthy runs was. How much is caught depends on how the agent gets stuck:
+
+- **It loses its history and asks the same thing again:** 55 of 79 flagged.
+- **Its answers keep being rejected for lack of a source:** 10 of 73 flagged. These
+  agents alternate between answering and a reworded lookup. No call repeats often
+  enough for `loop`, and there are too few lookups for `thrash`.
+
+`thrash` fired on 5 runs, each of which `loop` also flagged. These runs say nothing
+about `budget`. See the
+[benchmark guide](../benchmark/README.md#real-models-held-out) for the reports.
 
 A third-party tool can be scored against the same corpus by implementing the
 adapter interface in `benchmark/adapter.py`. Details in

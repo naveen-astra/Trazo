@@ -32,9 +32,14 @@
 - **Expect lower accuracy than the regression corpus shows.** The detectors score
   100% on it, but it holds only two distinct behaviors per fault, and the
   detectors were tuned on it. On
-  [96 held-out runs](../benchmark/live/results-qwen2.5-3b.md) with a real model,
-  14 of 15 stuck runs were flagged and none of 24 clean ones.
-- **`thrash` is untested on a real model.** All 15 stuck runs above were loops.
+  [480 held-out runs](../benchmark/README.md#real-models-held-out) with real
+  models, 65 of 152 stuck runs were flagged, and none of 119 healthy ones.
+- **An agent that keeps rewording a failed attempt is mostly missed.** When answers
+  were rejected until the agent found a source, 10 of 73 stuck runs were flagged.
+- **A reply that repeats itself is not seen.** Detectors compare calls. They do not
+  look inside one long model reply.
+- **`thrash` has not yet caught anything alone.** On real models it fired on 5 runs,
+  and `loop` flagged all of them too.
   `thrash` flags only varied calls that keep returning the identical result, so
   it misses a tool that fails differently each time.
 - **Goal-drift detection is unproven.** It needs a judge model, and the one tried
