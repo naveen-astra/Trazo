@@ -23,12 +23,14 @@ recorder into REPLAY mode around that call (``replay_recorder_scope``);
 it doesn't know how any one framework wants to be built or invoked, so
 the registered entrypoint must do that itself, end to end: build the
 agent, wrap it with the right ``instrument()``, invoke it with the given
-entry input, and return the result. Demos expose this as a standard
-``build()`` factory.
+entry input, and return the result. It may be an ``async def``. Demos expose
+this as a standard ``build()`` factory.
 """
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import json
 import os
 from collections.abc import Callable, Collection
@@ -411,7 +413,10 @@ class Session:
             project=self.bundle.project_id, endpoint=self._endpoint, api_key=""
         )
         with config_scope(config), replay_recorder_scope(recorder):
-            return entry(self._resolve(entry_input))
+            result = entry(self._resolve(entry_input))
+            # An ``async def`` entrypoint has not run yet: it would be reported
+            # as a perfect replay of nothing.
+            return asyncio.run(result) if inspect.iscoroutine(result) else result
 
     def _resolve(self, value: Any) -> Any:
         return _resolve_blob_field(
