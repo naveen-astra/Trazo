@@ -75,7 +75,7 @@ Stop the stack with `make down`, or `STOP_DEMO.bat` on Windows.
 Install the SDK from the latest release:
 
 ```bash
-pip install "trazo[langgraph] @ https://github.com/naveen-astra/Trazo/releases/download/v0.4.0/trazo-0.4.0-py3-none-any.whl"
+pip install "trazo[langgraph] @ https://github.com/naveen-astra/Trazo/releases/download/v0.5.0/trazo-0.5.0-py3-none-any.whl"
 ```
 
 Use `trazo[crewai]` for CrewAI. Then wrap your existing graph:
