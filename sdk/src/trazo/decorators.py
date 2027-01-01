@@ -10,10 +10,13 @@ call's positional/keyword arguments to the wrapped function's parameter names
 (via ``inspect.signature(...) .bind``) so the recorded
 ``args``/``messages_in``/``query``/``value`` are real values, not an opaque
 positional tuple.
+
+All four work on ``async def`` functions too.
 """
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import inspect
 import time
@@ -40,6 +43,67 @@ def _bind_args(
         return {"args": list(args), "kwargs": kwargs}
 
 
+def _traced(
+    fn: F,
+    kind: str,
+    *,
+    inputs: Callable[[dict[str, Any]], dict[str, Any]],
+    result: Callable[[Any], dict[str, Any]],
+    replayed: Callable[[dict[str, Any]], Any],
+    check: Callable[[dict[str, Any]], None] | None = None,
+) -> F:
+    """``fn`` with every call recorded as one ``kind`` event.
+
+    ``inputs`` and ``result`` turn the call's arguments and return value into
+    the event's fields. A call that really ran returns what ``fn`` returned,
+    unchanged; one answered from a recording returns ``replayed`` of it.
+    ``check`` runs first and may raise to stop the call.
+    """
+
+    def timed(returned: Any, start: float) -> dict[str, Any]:
+        latency_ms = (time.monotonic() - start) * 1000
+        return {**result(returned), "latency_ms": latency_ms}
+
+    if inspect.iscoroutinefunction(fn):
+
+        @functools.wraps(fn)
+        async def awrapper(*args: Any, **kwargs: Any) -> Any:
+            recorder = get_recorder()
+            call_args = _bind_args(fn, args, kwargs)
+            if check is not None:
+                # It waits on the network, which would stall the event loop.
+                await asyncio.to_thread(check, call_args)
+            returned: list[Any] = []
+
+            async def execute() -> dict[str, Any]:
+                start = time.monotonic()
+                returned.append(await fn(*args, **kwargs))
+                return timed(returned[0], start)
+
+            recorded = await recorder.aboundary(kind, inputs(call_args), execute)
+            return returned[0] if returned else replayed(recorded)
+
+        return awrapper  # type: ignore[return-value]
+
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        recorder = get_recorder()
+        call_args = _bind_args(fn, args, kwargs)
+        if check is not None:
+            check(call_args)
+        returned: list[Any] = []
+
+        def execute() -> dict[str, Any]:
+            start = time.monotonic()
+            returned.append(fn(*args, **kwargs))
+            return timed(returned[0], start)
+
+        recorded = recorder.boundary(kind, inputs(call_args), execute)
+        return returned[0] if returned else replayed(recorded)
+
+    return wrapper  # type: ignore[return-value]
+
+
 def trace_tool(
     *, side_effect_class: str = "external", name: str | None = None
 ) -> Callable[[F], F]:
@@ -53,25 +117,9 @@ def trace_tool(
     def decorator(fn: F) -> F:
         tool_name = name or fn.__name__
 
-        @functools.wraps(fn)
-        def wrapper(*args: Any, **kwargs: Any) -> Any:
-            recorder = get_recorder()
-            call_args = _bind_args(fn, args, kwargs)
-
-            # Same governed-action check the LangGraph adapter's on_tool_start
-            # does before dispatching to a native framework tool -- this
-            # decorator is the *other* path a tool.call reaches
-            # Recorder.boundary through, and until this fix it silently skipped
-            # policy checking entirely: confirmed live, a demo using only this
-            # decorator for its tools ran $108 over a $5 cost cap in enforce
-            # mode with zero policy decisions ever made, because nothing here
-            # ever called PolicyHook.check(). Raising PolicyDenied before
-            # execute() is what makes "the blocked call never executes" true
-            # for this path too -- it propagates straight out of wrapper(), no
-            # callback-exception-swallowing concern here (that's a
-            # LangChain-specific problem the adapter's own raise_error property
-            # works around; a plain function call has no equivalent to work
-            # around).
+        def check(call_args: dict[str, Any]) -> None:
+            # Raising PolicyDenied here, before the call, is what makes "the
+            # blocked call never executes" true. It goes straight to the caller.
             policy_hook = try_get_policy_hook()
             if policy_hook is not None:
                 policy_hook.check(
@@ -81,25 +129,18 @@ def trace_tool(
                     side_effect_class=side_effect_class,
                 )
 
-            start = time.monotonic()
-
-            def execute() -> dict[str, Any]:
-                result = fn(*args, **kwargs)
-                latency_ms = (time.monotonic() - start) * 1000
-                return {"result": result, "status": "ok", "latency_ms": latency_ms}
-
-            merged = recorder.boundary(
-                "tool.call",
-                {
-                    "tool_name": tool_name,
-                    "args": call_args,
-                    "side_effect_class": side_effect_class,
-                },
-                execute,
-            )
-            return merged["result"]
-
-        return wrapper  # type: ignore[return-value]
+        return _traced(
+            fn,
+            "tool.call",
+            inputs=lambda call_args: {
+                "tool_name": tool_name,
+                "args": call_args,
+                "side_effect_class": side_effect_class,
+            },
+            result=lambda returned: {"result": returned, "status": "ok"},
+            replayed=lambda recorded: recorded["result"],
+            check=check,
+        )
 
     return decorator
 
@@ -123,63 +164,44 @@ def trace_llm(*, provider: str, model: str) -> Callable[[F], F]:
     hatch, not of framework adapters).
     """
 
-    def decorator(fn: F) -> F:
-        @functools.wraps(fn)
-        def wrapper(*args: Any, **kwargs: Any) -> Any:
-            recorder = get_recorder()
-            call_args = _bind_args(fn, args, kwargs)
-            start = time.monotonic()
-            raw_result_holder: dict[str, Any] = {}
-
-            def execute() -> dict[str, Any]:
-                raw_result = fn(*args, **kwargs)
-                raw_result_holder["value"] = raw_result
-                latency_ms = (time.monotonic() - start) * 1000
-                if isinstance(raw_result, dict) and "response" in raw_result:
-                    tokens_in = raw_result.get("tokens_in", 0)
-                    tokens_out = raw_result.get("tokens_out", 0)
-                    cost_usd = raw_result.get("cost_usd")
-                    if cost_usd is None:
-                        cost_usd = estimate_cost_usd(
-                            provider=provider,
-                            model=model,
-                            tokens_in=int(tokens_in or 0),
-                            tokens_out=int(tokens_out or 0),
-                        )
-                    return {
-                        "response": raw_result["response"],
-                        "tokens_in": tokens_in,
-                        "tokens_out": tokens_out,
-                        "cost_usd": cost_usd,
-                        "latency_ms": latency_ms,
-                    }
-                return {
-                    "response": raw_result,
-                    "tokens_in": 0,
-                    "tokens_out": 0,
-                    "cost_usd": 0.0,
-                    "latency_ms": latency_ms,
-                }
-
-            merged = recorder.boundary(
-                "llm.call",
-                {
-                    "provider": provider,
-                    "model": model,
-                    "params": {},
-                    "messages_in": call_args,
-                },
-                execute,
+    def result(returned: Any) -> dict[str, Any]:
+        if not (isinstance(returned, dict) and "response" in returned):
+            return {
+                "response": returned,
+                "tokens_in": 0,
+                "tokens_out": 0,
+                "cost_usd": 0.0,
+            }
+        tokens_in = returned.get("tokens_in", 0)
+        tokens_out = returned.get("tokens_out", 0)
+        cost_usd = returned.get("cost_usd")
+        if cost_usd is None:
+            cost_usd = estimate_cost_usd(
+                provider=provider,
+                model=model,
+                tokens_in=int(tokens_in or 0),
+                tokens_out=int(tokens_out or 0),
             )
-            # RECORD mode: execute() ran, so raw_result_holder has fn's
-            # exact original return value — return that, unchanged. REPLAY
-            # mode never calls execute(), so it's absent; fall back to the
-            # recorded/substituted dict (see docstring for the tradeoff).
-            if "value" in raw_result_holder:
-                return raw_result_holder["value"]
-            return merged
+        return {
+            "response": returned["response"],
+            "tokens_in": tokens_in,
+            "tokens_out": tokens_out,
+            "cost_usd": cost_usd,
+        }
 
-        return wrapper  # type: ignore[return-value]
+    def decorator(fn: F) -> F:
+        return _traced(
+            fn,
+            "llm.call",
+            inputs=lambda call_args: {
+                "provider": provider,
+                "model": model,
+                "params": {},
+                "messages_in": call_args,
+            },
+            result=result,
+            replayed=lambda recorded: recorded,
+        )
 
     return decorator
 
@@ -193,30 +215,23 @@ def trace_memory_read(*, store: str = "vector") -> Callable[[F], F]:
     becomes ``results`` and is returned to the caller unchanged.
     """
 
+    def inputs(call_args: dict[str, Any]) -> dict[str, Any]:
+        k = call_args.get("k")
+        return {
+            "store": store,
+            "query": call_args.get("query", call_args),
+            # The schema wants a number; 0 says none was given.
+            "k": k if isinstance(k, int) else 0,
+        }
+
     def decorator(fn: F) -> F:
-        @functools.wraps(fn)
-        def wrapper(*args: Any, **kwargs: Any) -> Any:
-            recorder = get_recorder()
-            call_args = _bind_args(fn, args, kwargs)
-            query = call_args.get("query", call_args)
-            k = call_args.get("k")
-            if not isinstance(k, int):
-                k = 0  # the schema wants a number; 0 says none was given
-            start = time.monotonic()
-
-            def execute() -> dict[str, Any]:
-                results = fn(*args, **kwargs)
-                latency_ms = (time.monotonic() - start) * 1000
-                return {"results": results, "latency_ms": latency_ms}
-
-            merged = recorder.boundary(
-                "memory.read",
-                {"store": store, "query": query, "k": k},
-                execute,
-            )
-            return merged["results"]
-
-        return wrapper  # type: ignore[return-value]
+        return _traced(
+            fn,
+            "memory.read",
+            inputs=inputs,
+            result=lambda returned: {"results": returned},
+            replayed=lambda recorded: recorded["results"],
+        )
 
     return decorator
 
@@ -234,28 +249,22 @@ def trace_memory_write(*, store: str = "vector") -> Callable[[F], F]:
     function's actual return value.
     """
 
+    def inputs(call_args: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "store": store,
+            "key_or_ns": call_args.get("key_or_ns")
+            or call_args.get("key")
+            or "default",
+            "value": call_args.get("value", call_args),
+        }
+
     def decorator(fn: F) -> F:
-        @functools.wraps(fn)
-        def wrapper(*args: Any, **kwargs: Any) -> Any:
-            recorder = get_recorder()
-            call_args = _bind_args(fn, args, kwargs)
-            key_or_ns = call_args.get("key_or_ns") or call_args.get("key") or "default"
-            value = call_args.get("value", call_args)
-            start = time.monotonic()
-            raw_result_holder: dict[str, Any] = {}
-
-            def execute() -> dict[str, Any]:
-                raw_result_holder["value"] = fn(*args, **kwargs)
-                latency_ms = (time.monotonic() - start) * 1000
-                return {"latency_ms": latency_ms}
-
-            recorder.boundary(
-                "memory.write",
-                {"store": store, "key_or_ns": key_or_ns, "value": value},
-                execute,
-            )
-            return raw_result_holder.get("value")
-
-        return wrapper  # type: ignore[return-value]
+        return _traced(
+            fn,
+            "memory.write",
+            inputs=inputs,
+            result=lambda returned: {},
+            replayed=lambda recorded: None,
+        )
 
     return decorator

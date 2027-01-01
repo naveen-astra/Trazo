@@ -7,10 +7,12 @@ sequence.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import httpx
 import pytest
+from replay_harness import record, replayed
 
 from trazo.core.context import run_scope
 from trazo.core.events import EventAdapter
@@ -432,3 +434,111 @@ def test_custom_agent__record_then_replay_round_trip_makes_zero_live_calls() -> 
     assert replay_shipper.enqueued == []  # replays are read-only over history
     assert substituter.report.fidelity == 1.0
     assert substituter.report.divergences == []
+
+
+def test_async_functions__are_recorded_with_their_results() -> None:
+    """Called like a plain function, an ``async def`` only hands back a
+    coroutine, and that is what used to be recorded as the result."""
+    _, shipper = _install_recorder()
+
+    @trace_tool(side_effect_class="read")
+    async def look_up(key: str) -> str:
+        await asyncio.sleep(0.02)
+        return f"value-for-{key}"
+
+    @trace_llm(provider="openai", model="gpt-4o")
+    async def ask(prompt: str) -> dict[str, Any]:
+        return {"response": "hi", "tokens_in": 5, "tokens_out": 2}
+
+    @trace_memory_read()
+    async def recall(query: str, k: int) -> list[str]:
+        return ["a"]
+
+    @trace_memory_write()
+    async def remember(key: str, value: str) -> str:
+        return "saved"
+
+    async def main() -> list[Any]:
+        return [
+            await look_up("x"),
+            await ask("hello"),
+            await recall("q", k=3),
+            await remember("k", "v"),
+        ]
+
+    with run_scope("proj"):
+        results = asyncio.run(main())
+
+    assert results == [
+        "value-for-x",
+        {"response": "hi", "tokens_in": 5, "tokens_out": 2},
+        ["a"],
+        "saved",
+    ]
+    tool, llm, read, write = (e["payload"] for e in shipper.enqueued)
+    assert tool["result"] == "value-for-x"
+    assert tool["latency_ms"] >= 15
+    assert (llm["response"], llm["tokens_in"]) == ("hi", 5)
+    assert llm["cost_usd"] > 0
+    assert (read["results"], read["k"]) == (["a"], 3)
+    assert write["value"] == "v"
+
+
+def test_async_functions__a_failure_is_recorded_and_raised() -> None:
+    _, shipper = _install_recorder()
+
+    @trace_tool(side_effect_class="read")
+    async def broken() -> str:
+        raise TimeoutError("no answer")
+
+    with run_scope("proj"), pytest.raises(TimeoutError):
+        asyncio.run(broken())
+
+    [event] = shipper.enqueued
+    assert event["payload"]["status"] == "error"
+    assert event["payload"]["error"]["message"] == "no answer"
+
+
+def test_async_functions__a_denied_tool_never_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_recorder()
+    ran = []
+
+    class _Deny:
+        def check(self, **_: Any) -> None:
+            raise PolicyDenied(decision="deny", policy_id="x", reasons=[])
+
+    monkeypatch.setattr("trazo.decorators.try_get_policy_hook", lambda: _Deny())
+
+    @trace_tool()
+    async def send_email(to: str) -> None:
+        ran.append(to)
+
+    with run_scope("proj"), pytest.raises(PolicyDenied):
+        asyncio.run(send_email("a"))
+
+    assert ran == []
+
+
+def test_async_functions__are_answered_from_the_recording_in_replay() -> None:
+    ran = []
+
+    @trace_tool(side_effect_class="read")
+    async def look_up(key: str) -> str:
+        ran.append(key)
+        return f"found {key}"
+
+    async def agent() -> list[str]:
+        return list(await asyncio.gather(look_up("a"), look_up("b")))
+
+    def run() -> list[str]:
+        with run_scope("proj"):
+            return asyncio.run(agent())
+
+    first, events = record(run)
+    second, report = replayed(events, "custom", lambda _: run())
+
+    assert first == second == ["found a", "found b"]
+    assert ran == ["a", "b"]
+    assert report.fidelity == 1.0
