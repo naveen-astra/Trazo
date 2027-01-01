@@ -20,13 +20,10 @@ construction/teardown alone on this stack, which would blow the 150ms budget on
 every single governed action if this made the same mistake. Call ``close()`` on
 shutdown (``trazo.shutdown()`` does this).
 
-``run_context.active_detections`` is always sent empty: the SDK has no current
-mechanism to learn which detections the control plane has raised for this run
-(detections are discovered server-side, with no push channel back to the SDK) —
-the active-detection-gate policy can't fire through the SDK's own policy calls
-yet. Flagged here rather than silently pretended-away; wiring that up is a
-follow-on (the SDK would need to poll or subscribe to its own run's detections
-before each governed call).
+Every check asks the control plane again, even for a call identical to the last
+one. A decision depends on the run so far (its cost, and whether a detector has
+fired on it), and a call repeated unchanged is exactly what a stuck agent makes,
+so reusing an earlier "allow" would defeat the policy when it matters most.
 """
 
 from __future__ import annotations
@@ -108,23 +105,6 @@ class PolicyHook:
             else _governed_side_effect_classes_from_env()
         )
         self._client = client or httpx.Client(timeout=timeout_seconds)
-        # (fingerprint, cost_usd_so_far) -> (decision, policy_id, reasons);
-        # one PolicyHook per trazo.init() call, so this is naturally scoped
-        # to one run. cost_usd_so_far rides along with the fingerprint
-        # because it's mutable run state a policy can legitimately depend
-        # on (cost_cap.rego: input.run_context.cost_usd_so_far) -- caching
-        # on fingerprint alone let a genuinely repeated action (the same
-        # tool called with the same args across loop iterations -- exactly
-        # what a runaway-cost scenario looks like) keep reusing an "allow"
-        # decision from when the run's cost was still low, silently
-        # defeating the cap for the rest of the run. Confirmed live: a
-        # budget-chaos demo run hit $108 in recorded cost with zero policy
-        # decisions ever recorded, because the first (cheap) web_search
-        # call cached "allow" and every identical later call reused it.
-        # cost_usd_so_far only grows within a run, so this still hits the
-        # cache for truly back-to-back identical calls (nothing changed
-        # cost between them) while invalidating once it has.
-        self._cache: dict[tuple[str, float], tuple[str, str, list[str]]] = {}
 
     def check(
         self,
@@ -149,25 +129,17 @@ class PolicyHook:
             raise NoActiveRunError()
 
         fingerprint = fingerprint_for(kind, {"tool_name": tool_name, "args": args})
-        cost_usd_so_far = ctx.totals.cost_usd
-        cache_key = (fingerprint, cost_usd_so_far)
-
-        cached = self._cache.get(cache_key)
-        if cached is not None:
-            decision, policy_id, reasons = cached
-        else:
-            decision, policy_id, reasons = self._evaluate(
-                run_id=ctx.run_id,
-                project=ctx.project,
-                kind=kind,
-                fingerprint=fingerprint,
-                tool_name=tool_name,
-                side_effect_class=side_effect_class,
-                projected_cost_usd=projected_cost_usd,
-                cost_usd_so_far=cost_usd_so_far,
-                after_seq=ctx.last_seq,
-            )
-            self._cache[cache_key] = (decision, policy_id, reasons)
+        decision, policy_id, reasons = self._evaluate(
+            run_id=ctx.run_id,
+            project=ctx.project,
+            kind=kind,
+            fingerprint=fingerprint,
+            tool_name=tool_name,
+            side_effect_class=side_effect_class,
+            projected_cost_usd=projected_cost_usd,
+            cost_usd_so_far=ctx.totals.cost_usd,
+            after_seq=ctx.last_seq,
+        )
 
         if decision in _DECIDED_STATES_THAT_BLOCK and self.mode is PolicyMode.ENFORCE:
             raise PolicyDenied(decision=decision, policy_id=policy_id, reasons=reasons)
@@ -198,7 +170,6 @@ class PolicyHook:
             },
             "run_context": {
                 "cost_usd_so_far": cost_usd_so_far,
-                "active_detections": [],
                 # Where the decision belongs in this run's trace.
                 "after_seq": after_seq,
             },

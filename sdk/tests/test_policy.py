@@ -105,22 +105,18 @@ def test_check__escalate_decision_also_raises_in_enforce_mode() -> None:
     assert exc_info.value.decision == "escalate"
 
 
-def test_check__second_call_with_the_same_fingerprint_is_cached() -> None:
-    call_count = 0
+def test_check__a_repeated_identical_call_is_decided_again() -> None:
+    """A loop is one call repeated unchanged, and on a local model its cost
+    never moves. Reusing the first "allow" would let it run forever, even after
+    the control plane has detected the loop."""
+    decisions = iter(["allow", "allow", "deny"])
 
     def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal call_count
-        call_count += 1
-        return httpx.Response(200, json={"decision": "allow"})
+        return httpx.Response(200, json={"decision": next(decisions)})
 
     hook = _hook(handler, mode=PolicyMode.ENFORCE)
-    with run_scope("proj"):
-        hook.check(
-            kind="tool.call",
-            tool_name="x",
-            args={"a": 1},
-            side_effect_class="external",
-        )
+
+    def search() -> None:
         hook.check(
             kind="tool.call",
             tool_name="x",
@@ -128,7 +124,28 @@ def test_check__second_call_with_the_same_fingerprint_is_cached() -> None:
             side_effect_class="external",
         )
 
-    assert call_count == 1
+    with run_scope("proj"):
+        search()
+        search()
+        with pytest.raises(PolicyDenied):
+            search()
+
+
+def test_check__a_denial_in_one_run_does_not_carry_over_to_the_next() -> None:
+    decisions = iter(["deny", "allow"])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"decision": next(decisions)})
+
+    hook = _hook(handler, mode=PolicyMode.ENFORCE)
+    with run_scope("proj"), pytest.raises(PolicyDenied):
+        hook.check(
+            kind="tool.call", tool_name="x", args={}, side_effect_class="external"
+        )
+    with run_scope("proj"):
+        hook.check(
+            kind="tool.call", tool_name="x", args={}, side_effect_class="external"
+        )  # must not raise
 
 
 def test_check__same_fingerprint_but_higher_cost_re_evaluates_and_can_now_deny() -> (
@@ -139,8 +156,8 @@ def test_check__same_fingerprint_but_higher_cost_re_evaluates_and_can_now_deny()
     cost cap exists to catch) must not keep reusing a stale "allow" from
     when the run's cost was still low. Confirmed live before this fix: a
     real run hit $108 in recorded cost with zero policy decisions ever
-    made, because the first (cheap) call cached allow and every later
-    identical call reused it without re-checking."""
+    made, because the first (cheap) call's allow was reused for every later
+    identical call without re-checking."""
     decisions = iter(
         [
             {"decision": "allow", "policy_id": "", "reasons": []},
@@ -181,26 +198,6 @@ def test_check__same_fingerprint_but_higher_cost_re_evaluates_and_can_now_deny()
 
     assert call_count == 2
     assert exc_info.value.decision == "deny"
-
-
-def test_check__different_args_are_not_cached_together() -> None:
-    call_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal call_count
-        call_count += 1
-        return httpx.Response(200, json={"decision": "allow"})
-
-    hook = _hook(handler, mode=PolicyMode.ENFORCE)
-    with run_scope("proj"):
-        hook.check(
-            kind="tool.call", tool_name="x", args={"a": 1}, side_effect_class="external"
-        )
-        hook.check(
-            kind="tool.call", tool_name="x", args={"a": 2}, side_effect_class="external"
-        )
-
-    assert call_count == 2
 
 
 def test_check__fails_open_on_timeout_by_default() -> None:
@@ -254,7 +251,6 @@ def test_check__request_body_matches_the_api_contract() -> None:
     assert body["action"]["side_effect_class"] == "external"
     assert body["action"]["projected_cost_usd"] == 0.4
     assert body["action"]["fingerprint"].startswith("sha256:")
-    assert body["run_context"]["active_detections"] == []
     assert body["run_context"]["after_seq"] is None  # nothing emitted yet
 
 
