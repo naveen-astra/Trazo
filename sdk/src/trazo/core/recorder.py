@@ -15,7 +15,8 @@ history.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Protocol, TypeVar
@@ -104,31 +105,65 @@ class Recorder:
         strict mode) instead, and a call that was recorded as failed fails
         again. A fork is the exception: see ``core/fork.py``.
         """
-        if self.mode is RecorderMode.REPLAY:
-            if self.substituter is None:
-                raise ReplayNotConfiguredError(
-                    "Recorder is in REPLAY mode but has no Substituter — "
-                    "construct it with substituter=Substituter(bundle, ...)"
-                )
-            answer = self.substituter.answer(kind, inputs)
-            if not isinstance(answer, ForkCall):
-                return self.substituter.deliver(answer)  # type: ignore[return-value]
-            try:
-                made = execute_fn()
-            except Exception as exc:
-                answer.fail(exc)
-                raise
-            answer.finish(made)
-            return made
+        answer = self._answer(kind, inputs)
+        if self.substituter is not None and isinstance(answer, dict):
+            return self.substituter.deliver(answer)  # type: ignore[return-value]
+        with self._making(kind, inputs, answer) as made:
+            made.append(execute_fn())
+        return made[0]  # type: ignore[return-value]
+
+    async def aboundary(
+        self,
+        kind: str,
+        inputs: dict[str, Any],
+        execute_fn: Callable[[], Awaitable[T]],
+    ) -> T:
+        """``boundary``, for a call that has to be awaited."""
+        answer = self._answer(kind, inputs)
+        if self.substituter is not None and isinstance(answer, dict):
+            return self.substituter.deliver(answer)  # type: ignore[return-value]
+        with self._making(kind, inputs, answer) as made:
+            made.append(await execute_fn())
+        return made[0]  # type: ignore[return-value]
+
+    def _answer(
+        self, kind: str, inputs: dict[str, Any]
+    ) -> dict[str, Any] | ForkCall | None:
+        """The recorded answer to a call, a ``ForkCall`` if a fork is to make
+        it for real, or None when recording."""
+        if self.mode is not RecorderMode.REPLAY:
+            return None
+        if self.substituter is None:
+            raise ReplayNotConfiguredError(
+                "Recorder is in REPLAY mode but has no Substituter — "
+                "construct it with substituter=Substituter(bundle, ...)"
+            )
+        return self.substituter.answer(kind, inputs)
+
+    @contextmanager
+    def _making(
+        self,
+        kind: str,
+        inputs: dict[str, Any],
+        answer: dict[str, Any] | ForkCall | None,
+    ) -> Iterator[list[dict[str, Any]]]:
+        """Around a call that is really made. The block appends its result."""
+        forked = answer if isinstance(answer, ForkCall) else None
+        made: list[dict[str, Any]] = []
         started = time.monotonic()
         try:
-            result = execute_fn()
+            yield made
         except Exception as exc:
-            latency_ms = (time.monotonic() - started) * 1000
-            self.record_failure(kind, inputs, exc, latency_ms=latency_ms)
+            if forked is not None:
+                forked.fail(exc)
+            else:
+                latency_ms = (time.monotonic() - started) * 1000
+                self.record_failure(kind, inputs, exc, latency_ms=latency_ms)
             raise
-        self._ship_call(kind, inputs, result)
-        return result
+        if forked is not None:
+            forked.finish(made[0])
+        else:
+            self._ship_call(kind, inputs, made[0])
 
     def record_failure(
         self,
