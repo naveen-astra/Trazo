@@ -197,18 +197,20 @@ flowchart TB
 
 ## Benchmarks
 
-On 96 runs of an agent driven by a real model (Qwen2.5 3B), which were not used
-to tune the detectors:
+On 480 runs of an agent driven by real models (Qwen2.5 3B and Llama 3.2 3B, on
+LangGraph and CrewAI), which were not used to tune the detectors:
 
 | Measure | Result | 95% interval |
 |---|---|---|
-| Runs replayed exactly, with no real calls | 96 of 96 | 96% to 100% |
-| Stuck runs detected | 14 of 15 | 70% to 99% |
-| False alarms on clean runs that were not stuck | 0 of 24 | 0% to 14% |
+| Runs replayed exactly, with no real calls | 480 of 480 | 99% to 100% |
+| False alarms on healthy runs | 0 of 119 | 0% to 3% |
+| Stuck runs detected, when the agent loses its history | 55 of 79 | 59% to 79% |
+| Stuck runs detected, when its answers keep being rejected | 10 of 73 | 8% to 23% |
 
-These results come from one small model, one agent, and one framework, and every
-stuck run was a loop. The [full report](benchmark/live/results-qwen2.5-3b.md)
-covers the method and its limits.
+Detection is precise but not complete: it catches agents that repeat themselves,
+and misses most that keep rewording the same failed attempt. The models are small
+and run one kind of agent. The [benchmark guide](benchmark/README.md#real-models-held-out)
+covers the method, its limits, and each full report.
 
 TrazoBench, the labeled corpus used for regression testing, is open to other
 tools through a small adapter interface. See the
