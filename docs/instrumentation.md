@@ -6,7 +6,7 @@ Install the SDK from a release. The extras are `langgraph` and `crewai`; leave
 them out for a custom agent.
 
 ```bash
-pip install "trazo[langgraph] @ https://github.com/naveen-astra/Trazo/releases/download/v0.4.0/trazo-0.4.0-py3-none-any.whl"
+pip install "trazo[langgraph] @ https://github.com/naveen-astra/Trazo/releases/download/v0.5.0/trazo-0.5.0-py3-none-any.whl"
 ```
 
 To work from a clone instead, run `uv pip install -e "sdk[langgraph]"`. The SDK is
