@@ -26,6 +26,7 @@ and the workers' model calls are all recorded and delegation is one
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import time
 from collections.abc import Callable, Iterator
@@ -40,7 +41,7 @@ from trazo.core.context import get_config, run_scope
 from trazo.core.recorder import Recorder, RecorderMode
 from trazo.core.runtime import get_recorder, try_get_policy_hook
 from trazo.core.serialization import to_json_safe
-from trazo.errors import PolicyDenied
+from trazo.errors import NotRecordedError, PolicyDenied
 from trazo.integrations.crewai.listener import CrewEventCapture
 from trazo.integrations.crewai.replay_intercept import (
     PolicyCheck,
@@ -116,10 +117,25 @@ def _governed_tools(crew: Crew, check: PolicyCheck) -> Iterator[None]:
         yield
 
 
+# Each of these runs the crew, or returns one that would run unrecorded.
+_NOT_RECORDED = frozenset(
+    {
+        "akickoff",
+        "akickoff_for_each",
+        "copy",
+        "kickoff_for_each",
+        "kickoff_for_each_async",
+        "replay",
+        "test",
+        "train",
+    }
+)
+
+
 class InstrumentedCrew:
-    """Wraps a CrewAI ``Crew``; call ``.kickoff(...)`` exactly like the
-    original. Any other attribute passes straight through to the wrapped
-    crew, uninstrumented."""
+    """Wraps a CrewAI ``Crew``; call ``.kickoff(...)`` or
+    ``.kickoff_async(...)`` exactly like the original. Attributes that do not
+    run the crew pass straight through to it."""
 
     def __init__(
         self,
@@ -214,7 +230,15 @@ class InstrumentedCrew:
                     },
                 )
 
+    async def kickoff_async(
+        self, inputs: dict[str, Any] | None = None, **kwargs: Any
+    ) -> Any:
+        # What CrewAI's own kickoff_async does.
+        return await asyncio.to_thread(self.kickoff, inputs, **kwargs)
+
     def __getattr__(self, name: str) -> Any:
+        if name in _NOT_RECORDED:
+            raise NotRecordedError(name, "kickoff or kickoff_async")
         return getattr(self._crew, name)
 
 
