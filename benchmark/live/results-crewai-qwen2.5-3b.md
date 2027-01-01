@@ -4,7 +4,7 @@ Regenerate with `uv run --project sdk --extra langgraph --extra crewai python be
 
 96 runs of a wiki question-answering agent in CrewAI, 22 of them distinct in behaviour. The model chooses every tool call. Detector thresholds are the shipped defaults, and none was changed after seeing these runs.
 
-A run is **stuck** if it never answered within 10 model turns, or made 5 or more lookups in a world where no lookup could help. That is decided without the detectors, and was fixed after an eight-run trial that is not counted here. Ranges are 95% Wilson intervals.
+A run is **stuck** if it never answered within 10 model turns, or made 5 or more lookups in a world where no lookup could help. That is decided without the detectors, and was fixed after an eight-run trial that is not counted here. One reply is cut off at 1024 tokens. Ranges are 95% Wilson intervals.
 
 ## Detection
 
@@ -35,7 +35,7 @@ Each run was replayed with a model and tools that fail if really called.
 | Replayed exactly | 96/96 = 100% (96% to 100%) |
 | Mean boundary fidelity | 100.00% |
 | Mean state fidelity | 100.00% |
-| Median replay time / recorded time | 0.016 |
+| Median replay time / recorded time | 0.024 |
 
 ## What this does not show
 
