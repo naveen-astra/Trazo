@@ -10,6 +10,7 @@ stable contract (see ``listener.py``'s module docstring).
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -22,7 +23,7 @@ from pydantic import Field
 from trazo.core.context import init as context_init
 from trazo.core.policy import PolicyHook, PolicyMode
 from trazo.core.recorder import Recorder
-from trazo.errors import PolicyDenied
+from trazo.errors import NotRecordedError, PolicyDenied
 from trazo.integrations.crewai import instrument
 
 
@@ -453,6 +454,35 @@ def test_instrument__policy_denied_tool_call_never_actually_executes() -> None:
     run_finished = _events_by_kind(shipper.enqueued, "run.finished")
     assert [e["payload"]["status"] for e in run_finished] == ["error"]
     assert "_run" not in tool.__dict__, "the policy wrapper must be removed"
+
+
+def test_instrument__kickoff_async_is_recorded_and_governed() -> None:
+    context_init(project="toy-crew-test")
+    shipper = _FakeShipper()
+    counting = _CountingTool()
+    traced = instrument(
+        _searching_crew(counting.build()),
+        recorder=Recorder(shipper=shipper),
+        policy_hook=_policy_hook("deny"),
+    )
+
+    with pytest.raises(PolicyDenied):
+        asyncio.run(traced.kickoff_async())
+
+    assert counting.executions == 0
+    assert shipper.enqueued[0]["kind"] == "run.started"
+    assert shipper.enqueued[-1]["kind"] == "run.finished"
+
+
+@pytest.mark.parametrize("method", ["akickoff", "kickoff_for_each", "train"])
+def test_instrument__unrecorded_ways_to_run_a_crew_are_refused(method: str) -> None:
+    traced = instrument(
+        _searching_crew(_CountingTool().build()),
+        recorder=Recorder(shipper=_FakeShipper()),
+    )
+
+    with pytest.raises(NotRecordedError, match=f"{method} is not recorded"):
+        getattr(traced, method)
 
 
 def test_instrument__policy_allowed_tool_call_runs_normally() -> None:

@@ -30,6 +30,20 @@ class NoActiveRunError(TrazoError):
         )
 
 
+class NotRecordedError(TrazoError, AttributeError):
+    """Raised on reaching for a way of running an instrumented agent that Trazo
+    does not record. Letting it through would run the agent with no trace and
+    no policy checks, and nothing would say so. An ``AttributeError``, so that
+    ``hasattr`` answers correctly."""
+
+    def __init__(self, method: str, recorded: str) -> None:
+        super().__init__(
+            f"{method} is not recorded by Trazo, so policies would not apply "
+            f"to it either. Use {recorded}, or run the original, uninstrumented "
+            "object to go without Trazo."
+        )
+
+
 class ReplayNotConfiguredError(TrazoError):
     """Raised when a Recorder in REPLAY mode has no Substituter attached —
     a setup-time contract violation, not a replay divergence."""
