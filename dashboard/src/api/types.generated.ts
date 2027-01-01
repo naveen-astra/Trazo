@@ -184,10 +184,10 @@ export interface paths {
     };
     /**
      * List Detections
-     * @description Most-recently-raised first — small enough per run
-     *     (rule-detector fires, not every event) that this skips the query
-     *     API's cursor pagination entirely, matching the replay-bundle
-     *     endpoint's "small enough to just return it all" reasoning below.
+     * @description Most-recently-raised first — small enough per run (rule-detector fires,
+     *     not every event) that this skips the query API's cursor pagination
+     *     entirely, matching the replay-bundle endpoint's "small enough to just
+     *     return it all" reasoning below.
      */
     get: operations["list_detections_v1_runs__run_id__detections_get"];
     put?: never;
@@ -207,9 +207,9 @@ export interface paths {
     };
     /**
      * List Policy Decisions
-     * @description Most-recently-decided first — same "small enough to
-     *     just return it all" reasoning as ``list_detections`` above: policy
-     *     decisions accrue only on governed actions, not every event.
+     * @description Most-recently-decided first — same "small enough to just return it all"
+     *     reasoning as ``list_detections`` above: policy decisions accrue only on
+     *     governed actions, not every event.
      */
     get: operations["list_policy_decisions_v1_runs__run_id__policy_decisions_get"];
     put?: never;
@@ -417,12 +417,11 @@ export interface paths {
     };
     /**
      * Get Replay Bundle
-     * @description NDJSON: line 1 a manifest (run metadata, event count, deduplicated
-     *     blob manifest), then one line per event in seq order — everything a
-     *     replay session (``trazo.replay``) needs, in one document.
-     *     Immutable/cacheable forever *once a run is no
-     *     longer ``running``*: a still-running run's bundle would otherwise be
-     *     cached as if complete, which it isn't yet.
+     * @description NDJSON: line 1 a manifest (run metadata, event count, deduplicated blob
+     *     manifest), then one line per event in seq order — everything a replay
+     *     session (``trazo.replay``) needs, in one document. Immutable/cacheable
+     *     forever *once a run is no longer ``running``*: a still-running run's bundle
+     *     would otherwise be cached as if complete, which it isn't yet.
      */
     get: operations["get_replay_bundle_v1_runs__run_id__replay_bundle_get"];
     put?: never;
@@ -442,12 +441,11 @@ export interface paths {
     };
     /**
      * Get Blob
-     * @description Immutable, cacheable. Every blob this
-     *     control plane writes is JSON (store_worker.py's offload path always
-     *     encodes offloaded fields as JSON before calling BlobStore.put) — the
-     *     filesystem store doesn't track per-blob content_type, so this is a
-     *     fixed value, not a lookup, until the blobs projection table
-     *     is actually populated by something.
+     * @description Immutable, cacheable. Every blob this control plane writes is JSON
+     *     (store_worker.py's offload path always encodes offloaded fields as JSON
+     *     before calling BlobStore.put) — the filesystem store doesn't track per-blob
+     *     content_type, so this is a fixed value, not a lookup, until the blobs
+     *     projection table is actually populated by something.
      */
     get: operations["get_blob_v1_blobs__sha256__get"];
     put?: never;
