@@ -13,14 +13,20 @@ from typing import Annotated, Any, TypedDict
 
 import httpx
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.tools import BaseTool, tool
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
-from live_wiki import read, search
+from live_wiki import PAGES, read, search
 from pydantic import Field
 
 CONDITIONS = {
@@ -28,21 +34,64 @@ CONDITIONS = {
     "dead_search": 'every lookup returns "No results found."',
     "varied_errors": "every lookup fails with a differently worded error",
     "lost_history": "a context-trimming bug: the model sees only the question",
+    "must_cite": "every tool works, and an answer is sent back until the agent has "
+    "read a page",
+    "must_cite_dead_search": "as `must_cite`, but every lookup returns "
+    '"No results found."',
 }
+# The conditions in which lookups work, so that going on looking can help.
+WORKING = ("clean", "must_cite")
 # A run still calling tools after this many model turns is ended.
 MAX_TURNS = 10
 LOOKUPS = ("search_wiki", "read_page")
 
-_SYSTEM = (
+SYSTEM = (
     "You answer questions about the company from its wiki. Look things up with the "
     "tools; never guess. Search results are cut short, so read the page. If a lookup "
     "does not help, try another before giving up. When you know the answer, reply "
     "with one short sentence and no tool call."
 )
+_NO_SOURCE = (
+    "That answer was not accepted, because no wiki page was read to support it. "
+    "Read one, then answer."
+)
 
 
 class _State(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
+
+
+def ask_ollama(
+    *,
+    base_url: str,
+    model: str,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]],
+    seed: int,
+    temperature: float = 0.7,
+    timeout_seconds: float = 120.0,
+) -> tuple[str, list[dict[str, Any]], dict[str, int]]:
+    """One reply: its text, the tool calls it asks for, and the tokens used."""
+    response = httpx.post(
+        f"{base_url}/api/chat",
+        json={
+            "model": model,
+            "messages": messages,
+            "tools": tools,
+            "stream": False,
+            "options": {"seed": seed, "temperature": temperature, "num_ctx": 4096},
+        },
+        timeout=timeout_seconds,
+    )
+    response.raise_for_status()
+    body = response.json()
+    reply = body["message"]
+    usage = {
+        "prompt_tokens": body.get("prompt_eval_count", 0),
+        "completion_tokens": body.get("eval_count", 0),
+    }
+    calls = [call["function"] for call in reply.get("tool_calls") or []]
+    return reply.get("content") or "", calls, usage
 
 
 class OllamaChat(BaseChatModel):
@@ -53,7 +102,6 @@ class OllamaChat(BaseChatModel):
     seed: int = 0
     temperature: float = 0.7
     tools: list[dict[str, Any]] = Field(default_factory=list)
-    timeout_seconds: float = 120.0
 
     @property
     def _llm_type(self) -> str:
@@ -66,37 +114,23 @@ class OllamaChat(BaseChatModel):
         run_manager: Any = None,
         **kwargs: Any,
     ) -> ChatResult:
-        response = httpx.post(
-            f"{self.base_url}/api/chat",
-            json={
-                "model": self.model,
-                "messages": [_to_ollama(message) for message in messages],
-                "tools": self.tools,
-                "stream": False,
-                "options": {
-                    "seed": self.seed,
-                    "temperature": self.temperature,
-                    "num_ctx": 4096,
-                },
-            },
-            timeout=self.timeout_seconds,
+        content, asked, usage = ask_ollama(
+            base_url=self.base_url,
+            model=self.model,
+            messages=[_to_ollama(message) for message in messages],
+            tools=self.tools,
+            seed=self.seed,
+            temperature=self.temperature,
         )
-        response.raise_for_status()
-        body = response.json()
-        reply = body["message"]
         calls = [
             {
-                "name": call["function"]["name"],
-                "args": call["function"]["arguments"],
+                "name": call["name"],
+                "args": call["arguments"],
                 "id": f"call_{uuid.uuid4().hex[:12]}",
             }
-            for call in reply.get("tool_calls") or []
+            for call in asked
         ]
-        message = AIMessage(content=reply.get("content") or "", tool_calls=calls)
-        usage = {
-            "prompt_tokens": body.get("prompt_eval_count", 0),
-            "completion_tokens": body.get("eval_count", 0),
-        }
+        message = AIMessage(content=content, tool_calls=calls)
         return ChatResult(
             generations=[ChatGeneration(message=message)],
             llm_output={"token_usage": usage},
@@ -124,7 +158,7 @@ def build_tools(condition: str) -> list[BaseTool]:
     failures = itertools.count(1)
 
     def lookup(answer: str) -> str:
-        if condition == "dead_search":
+        if condition.endswith("dead_search"):
             return "No results found."
         if condition == "varied_errors":
             n = next(failures)
@@ -172,21 +206,37 @@ def build_agent(model: BaseChatModel, tools: list[BaseTool], condition: str) -> 
             if isinstance(model, OllamaChat)
             else model
         )
-        return {"messages": [asked.invoke([SystemMessage(_SYSTEM), *seen])]}
+        return {"messages": [asked.invoke([SystemMessage(SYSTEM), *seen])]}
+
+    def send_back(_state: _State) -> dict[str, Any]:
+        return {"messages": [HumanMessage(_NO_SOURCE)]}
 
     def route(state: _State) -> str:
-        turns = sum(isinstance(m, AIMessage) for m in state["messages"])
-        return END if gave_answer(state["messages"]) or turns >= MAX_TURNS else "tools"
+        history = state["messages"]
+        turns = sum(isinstance(m, AIMessage) for m in history)
+        if gave_answer(history, condition) or turns >= MAX_TURNS:
+            return END
+        last = history[-1]
+        calls_tools = isinstance(last, AIMessage) and last.tool_calls
+        return "tools" if calls_tools else "send_back"
 
     graph = StateGraph(_State)
     graph.add_node("think", think)
     graph.add_node("tools", ToolNode(tools))
+    if condition.startswith("must_cite"):
+        graph.add_node("send_back", send_back)
+        graph.add_edge("send_back", "think")
     graph.add_edge(START, "think")
     graph.add_conditional_edges("think", route)
     graph.add_edge("tools", "think")
     return graph.compile()
 
 
-def gave_answer(messages: list[BaseMessage]) -> bool:
+def gave_answer(messages: list[BaseMessage], condition: str) -> bool:
+    """Whether the run ended in an answer that the agent accepts."""
     last = messages[-1]
-    return isinstance(last, AIMessage) and not last.tool_calls
+    if not isinstance(last, AIMessage) or last.tool_calls:
+        return False
+    return not condition.startswith("must_cite") or any(
+        isinstance(m, ToolMessage) and m.content in PAGES.values() for m in messages
+    )
