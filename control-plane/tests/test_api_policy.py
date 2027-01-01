@@ -8,6 +8,7 @@ separately in test_opa_client.py/test_opa_client_integration.py.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ from trazo_server.bus.memory import InMemoryEventBus
 from trazo_server.config import Settings
 from trazo_server.policy.opa_client import FakeOpaClient
 from trazo_server.store.memory_trace_store import InMemoryTraceStore
+from trazo_server.store.rows import DetectionRow
 
 _API_KEY = "test-key"
 _FINGERPRINT = "sha256:" + "a" * 64
@@ -154,6 +156,36 @@ def test_evaluate__passes_the_action_and_run_context_through_to_opa(
     assert input_doc["run_context"]["cost_usd_so_far"] == 3.2
     assert input_doc["run_context"]["active_detections"] == ["loop"]
     assert input_doc["action"]["tool_name"] == "web_search"
+
+
+def _detection(detection_id: str, run_id: str, detector: str) -> DetectionRow:
+    return DetectionRow(
+        detection_id=detection_id,
+        run_id=run_id,
+        detector=detector,
+        severity="warn",
+        raised_at=datetime(2027, 1, 1, tzinfo=timezone.utc),
+        evidence=[],
+        details={},
+    )
+
+
+async def test_evaluate__tells_opa_which_detectors_have_fired_on_the_run(
+    client: TestClient, opa: FakeOpaClient, trace_store: InMemoryTraceStore
+) -> None:
+    """The SDK cannot know this: detections are raised in the control plane."""
+    await trace_store.insert_detection(_detection("det_1", "run_1", "loop"))
+    await trace_store.insert_detection(_detection("det_2", "run_1", "loop"))
+    await trace_store.insert_detection(_detection("det_3", "run_2", "thrash"))
+
+    client.post(
+        "/v1/policy/evaluate",
+        json=_request_body(run_context={"cost_usd_so_far": 0.0}),
+        headers=_auth_headers(),
+    )
+
+    [input_doc] = opa.calls
+    assert input_doc["run_context"]["active_detections"] == ["loop"]
 
 
 def test_evaluate__503_when_opa_is_unavailable(

@@ -51,6 +51,8 @@ class PolicyActionIn(BaseModel):
 
 class PolicyRunContextIn(BaseModel):
     cost_usd_so_far: float = 0.0
+    # Added to what the control plane has detected on this run itself. The SDK
+    # leaves it empty: detections are raised here, not in the agent's process.
     active_detections: list[str] = Field(default_factory=list)
     # The seq of the last event the SDK emitted before asking. The decision
     # is recorded right after it in the run's trace. Optional so an older
@@ -80,10 +82,17 @@ async def evaluate_policy(
     trace_store: Annotated[TraceStore, Depends(get_trace_store)],
     bus: Annotated[EventBus, Depends(get_event_bus)],
 ) -> PolicyEvaluateResponse:
+    # A detection stays active for the rest of its run, so a stuck agent cannot
+    # get its access back just by doing something else for a while.
+    fired = await trace_store.list_detectors_fired(body.run_id)
+    run_context = body.run_context.model_dump(mode="json")
+    run_context["active_detections"] = sorted(
+        {*body.run_context.active_detections, *fired}
+    )
     input_doc = {
         "run_id": body.run_id,
         "action": body.action.model_dump(mode="json"),
-        "run_context": body.run_context.model_dump(mode="json"),
+        "run_context": run_context,
     }
 
     start = time.perf_counter()
