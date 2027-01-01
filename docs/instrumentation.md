@@ -33,6 +33,12 @@ print(traced.last_run_id)  # the run id just recorded
 trazo.shutdown()  # flush before the process exits
 ```
 
+`ainvoke`, `stream`, `astream` and `astream_events` are recorded the same way. A
+streamed run starts at the first chunk and finishes when the stream ends; if you
+stop reading early, it is recorded as `cancelled`. Other ways of running a graph,
+such as `batch`, raise `NotRecordedError` rather than run without a trace. So do
+the async ones on Python 3.10, which cannot trace them reliably.
+
 Requires LangGraph 1.2.3 or later. If a node takes the run config, type it
 `RunnableConfig` (from `langchain_core.runnables`) or leave it unannotated:
 LangGraph 1.x does not pass `config` to a parameter annotated as a plain
@@ -53,6 +59,9 @@ traced.kickoff()
 
 trazo.shutdown()
 ```
+
+`kickoff_async` is recorded too. CrewAI's other ways of running a crew, such as
+`akickoff` and `kickoff_for_each`, raise `NotRecordedError`.
 
 ## Any other agent
 
@@ -78,6 +87,8 @@ def retrieve(query: str) -> list[str]: ...
 @trace_memory_write(store="vector")
 def remember(fact: str) -> None: ...
 ```
+
+They work on `async def` functions as well.
 
 `side_effect_class` matters for governance: by default, only `write` and
 `external` calls are submitted for policy evaluation. Read-only calls are traced
