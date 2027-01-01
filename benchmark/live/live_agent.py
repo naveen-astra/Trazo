@@ -43,6 +43,9 @@ CONDITIONS = {
 WORKING = ("clean", "must_cite")
 # A run still calling tools after this many model turns is ended.
 MAX_TURNS = 10
+# A small model can repeat itself without end; a reply is cut off here. The
+# longest other reply in the committed runs is a fraction of this.
+MAX_REPLY_TOKENS = 1024
 LOOKUPS = ("search_wiki", "read_page")
 
 SYSTEM = (
@@ -79,7 +82,12 @@ def ask_ollama(
             "messages": messages,
             "tools": tools,
             "stream": False,
-            "options": {"seed": seed, "temperature": temperature, "num_ctx": 4096},
+            "options": {
+                "seed": seed,
+                "temperature": temperature,
+                "num_ctx": 4096,
+                "num_predict": MAX_REPLY_TOKENS,
+            },
         },
         timeout=timeout_seconds,
     )

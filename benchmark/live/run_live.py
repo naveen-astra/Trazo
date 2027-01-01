@@ -42,6 +42,7 @@ from langchain_core.tools import BaseTool, StructuredTool  # noqa: E402
 from live_agent import (  # noqa: E402
     CONDITIONS,
     LOOKUPS,
+    MAX_REPLY_TOKENS,
     MAX_TURNS,
     WORKING,
     OllamaChat,
@@ -282,7 +283,8 @@ def render_report(
         f"A run is **stuck** if it never answered within {MAX_TURNS} model turns, "
         f"or made {_FUTILE_LOOKUPS} or more lookups in a world where no lookup could "
         "help. That is decided without the detectors, and was fixed after an "
-        "eight-run trial that is not counted here. Ranges are 95% Wilson intervals.",
+        "eight-run trial that is not counted here. One reply is cut off at "
+        f"{MAX_REPLY_TOKENS} tokens. Ranges are 95% Wilson intervals.",
         "",
         "## Detection",
         "",
