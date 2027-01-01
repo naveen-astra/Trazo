@@ -397,6 +397,8 @@ async def test_trace_store__list_detections_orders_most_recent_first() -> None:
 
     fetched = await store.list_detections("run_1")
     assert [d.detection_id for d in fetched] == ["det_newer", "det_older"]
+    assert await store.list_detectors_fired("run_1") == ["budget", "loop"]
+    assert await store.list_detectors_fired("run_2") == []
 
 
 def _policy_decision(**overrides: object) -> PolicyDecisionRow:

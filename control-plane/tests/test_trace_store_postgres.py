@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -430,6 +431,13 @@ async def test_postgres_store__insert_detection_then_list_round_trips(
 
     [fetched] = await store.list_detections(run_id)
     assert fetched == detection
+
+    await store.insert_detection(replace(detection, detection_id=f"det2_{run_id}"))
+    await store.insert_detection(
+        replace(detection, detection_id=f"det3_{run_id}", detector="budget")
+    )
+    assert await store.list_detectors_fired(run_id) == ["budget", "loop"]
+    assert await store.list_detectors_fired(f"other_{run_id}") == []
 
 
 async def test_postgres_store__insert_detection_is_idempotent_on_detection_id(

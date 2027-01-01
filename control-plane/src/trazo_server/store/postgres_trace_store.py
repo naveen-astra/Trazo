@@ -379,6 +379,17 @@ class PostgresTraceStore:
             fetched = result.mappings().all()
         return [_detection_row_from_mapping(row) for row in fetched]
 
+    async def list_detectors_fired(self, run_id: str) -> list[str]:
+        stmt = (
+            sa.select(detections.c.detector)
+            .where(detections.c.run_id == run_id)
+            .distinct()
+            .order_by(detections.c.detector)
+        )
+        async with self._engine.connect() as conn:
+            result = await conn.execute(stmt)
+            return list(result.scalars().all())
+
     async def insert_policy_decision(self, decision: PolicyDecisionRow) -> None:
         stmt = (
             pg_insert(policy_decisions)

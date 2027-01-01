@@ -256,6 +256,11 @@ class InMemoryTraceStore:
         rows.sort(key=lambda d: d.raised_at, reverse=True)
         return rows
 
+    async def list_detectors_fired(self, run_id: str) -> list[str]:
+        return sorted(
+            {d.detector for d in self._detections.values() if d.run_id == run_id}
+        )
+
     async def insert_policy_decision(self, decision: PolicyDecisionRow) -> None:
         self._policy_decisions.setdefault(decision.decision_id, decision)
 
