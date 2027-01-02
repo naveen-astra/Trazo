@@ -46,7 +46,7 @@ Trazo treats an agent run as something you can record, reproduce, and control.
 | **Record** | One event format for model calls, tool calls, memory, and state, across frameworks. Failed calls are captured with their errors. |
 | **Replay** | Re-run your agent's code against the recorded results. No model or tool is called, and any difference from the original is reported. |
 | **Fork** | Change what one call returned, or make it fail, and watch the agent continue from there. |
-| **Detect** | Flag tool-call loops, runaway spending, and unproductive tool use while the run is still going. |
+| **Detect** | Flag tool-call loops, runaway spending, and agents that go on without learning anything, while the run is still going. |
 | **Govern** | Check each action against your policies before it runs, using Open Policy Agent. |
 
 These work together. When a run is flagged as looping, for example, an included
@@ -193,23 +193,24 @@ flowchart TB
 - **Tracing stays out of the way.** Events are sent in the background. If the
   control plane is unreachable, they are kept on disk and sent later.
 - **The event format is a contract.** The [schema](schema/README.md) is frozen at
-  v1.0, and CI rejects any change that does not bump its version.
+  v1: it only gains things, and CI rejects any change that does not bump its version.
 
 ## Benchmarks
 
-On 480 runs of an agent driven by real models (Qwen2.5 3B and Llama 3.2 3B, on
-LangGraph and CrewAI), which were not used to tune the detectors:
+On 768 runs of agents driven by real models (Qwen2.5 3B and Llama 3.2 3B, on
+LangGraph and CrewAI). Each detector is scored only on runs it was not designed on:
 
 | Measure | Result | 95% interval |
 |---|---|---|
-| Runs replayed exactly, with no real calls | 480 of 480 | 99% to 100% |
-| False alarms on healthy runs | 0 of 119 | 0% to 3% |
-| Stuck runs detected, when the agent loses its history | 55 of 79 | 59% to 79% |
-| Stuck runs detected, when its answers keep being rejected | 10 of 73 | 8% to 23% |
+| Runs replayed exactly, with no real calls | 768 of 768 | 100% |
+| False alarms on healthy runs | 4 of 249 | 1% to 4% |
+| Stuck runs detected, when the agent loses its history | 97 of 126 | 69% to 83% |
+| Stuck runs detected, when its answers keep being rejected | 41 of 62 | 54% to 77% |
+| The same, when every lookup fails with a different error | 13 of 48 | 17% to 41% |
 
-Detection is precise but not complete: it catches agents that repeat themselves,
-and misses most that keep rewording the same failed attempt. The models are small
-and run one kind of agent. The [benchmark guide](benchmark/README.md#real-models-held-out)
+Detection is precise but not complete. It catches most agents that repeat
+themselves or keep getting nowhere, and misses most whose errors look new each time.
+The models are small and run two similar agents. The [benchmark guide](benchmark/README.md#real-models-held-out)
 covers the method, its limits, and each full report.
 
 TrazoBench, the labeled corpus used for regression testing, is open to other
@@ -239,7 +240,7 @@ and HTTP APIs may still change between minor versions.
 |---|---|
 | LangGraph, CrewAI, and custom Python agents | Available |
 | Replay, forking, and divergence reports | Available |
-| Loop, budget, and thrash detection | Available |
+| Loop, budget, thrash, and stall detection | Available |
 | Goal-drift detection | Experimental, off by default |
 | Policy enforcement | Available |
 | Single-server production deployment with HTTPS and sign-in | Available |
