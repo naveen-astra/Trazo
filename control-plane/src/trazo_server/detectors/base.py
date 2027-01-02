@@ -19,6 +19,7 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from trazo_server.detectors.progress import Progress
 from trazo_server.events import Event
 
 # The boundary kinds a window's ring buffer tracks.
@@ -60,7 +61,7 @@ class Detection:
     (``trazo_server.events``) field for field, so raising one is a
     straight ``payload=detection.__dict__``-shaped construction."""
 
-    detector: str  # "loop" | "budget" | "thrash" | "drift"
+    detector: str  # "loop" | "budget" | "thrash" | "stall" | "drift"
     severity: str  # "info" | "warn" | "critical"
     evidence_event_ids: list[str]
     details: dict[str, Any]
@@ -108,6 +109,8 @@ class RunWindow:
         self.goal: Any = None
         self.first_exchange: LlmExchange | None = None
         self.recent_llm_exchanges: deque[LlmExchange] = deque(maxlen=_RECENT_EXCHANGES)
+        # Whether the run still learns anything: the input to StallDetector.
+        self.progress = Progress()
         self.cost_usd_total = 0.0
         self.tokens_total = 0
         self.step_count = 0
@@ -136,6 +139,7 @@ class RunWindow:
                     seq=event.seq,
                 )
             )
+        self.progress.record(event)
         if event.kind == "run.started":
             self.goal = event.payload.entry_input
 
