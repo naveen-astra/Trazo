@@ -2,7 +2,7 @@
 
 # Failure detection and benchmarks
 
-Three rule-based detectors run in a worker consuming the live event stream.
+Four rule-based detectors run in a worker consuming the live event stream.
 Detections are raised during execution, not in a post-hoc batch job.
 
 | Detector | Signature | Severity |
@@ -10,10 +10,22 @@ Detections are raised during execution, not in a post-hoc batch job.
 | `loop` | The same tool called with a near-identical input fingerprint repeatedly, with no state progress | `warn` |
 | `budget` | Cost velocity exceeding a configured rate cap | `critical` |
 | `thrash` | Varied tool calls that keep returning the same result, with nothing new turning up | `warn` |
+| `stall` | The agent is sent back three times in a row, and its lookups in between tell it nothing new | `warn` |
 
 Each detection carries the event IDs that triggered it, so the dashboard links
 straight to the evidence rather than asserting a conclusion. Measured accuracy is
 in [Benchmarks](#benchmarks).
+
+`stall` covers an agent whose answers keep being turned down, by a validator or a
+supervisor, and that rewords the same lookup each time. An agent is *sent back* when
+it asks the model twice in a row with no tool call in between: it had finished, and
+was made to go on. Something is *new* if it holds a word the run has neither seen
+nor written before, so a tool that only echoes the question ("no page called
+'Refunds'") does not count. A new question from a user does, which keeps an ordinary
+chat from being flagged. `TRAZO_DETECT_STALL_MIN_ROUNDS` changes the three.
+
+The included policy blocks external tool calls after `loop` only. To act on a stall
+too, add it to [your policies](policies.md).
 
 ## Goal drift (opt-in, judge model required)
 
@@ -78,7 +90,7 @@ with `make benchmark` — they are computed, not transcribed.
 
 | Adapter | Precision | Recall | False positive rate |
 |---|---|---|---|
-| Trazo (loop + budget + thrash) | 100% | 75% | 0% |
+| Trazo (rule detectors) | 100% | 75% | 0% |
 | Random flagger baseline | 71% | 82% | 67% |
 
 **Replay fidelity** across the demo corpus: 100% boundary fidelity, 100% state
@@ -91,17 +103,25 @@ identical: each 50-run class contains only two distinct behaviours, one per
 demo. The detectors' thresholds were also chosen on this same corpus. The 25% of
 faulty runs that go unflagged are the drift runs, which no rule detector targets.
 
-**Held-out runs with real models.** On 480 runs driven by Qwen2.5 3B and Llama 3.2
-3B, which were not used for tuning, 65 of 152 stuck runs were flagged and none of
-119 healthy runs was. How much is caught depends on how the agent gets stuck:
+**Held-out runs with real models.** Agents driven by Qwen2.5 3B and Llama 3.2 3B
+were recorded in two worlds. `stall` was designed on the first, a wiki (480 runs),
+and then tested on the second, a parts catalogue (288 runs). In the second, 96 of
+157 stuck runs were flagged, against 66 without `stall`. How much is caught depends
+on how the agent gets stuck:
 
-- **It loses its history and asks the same thing again:** 55 of 79 flagged.
-- **Its answers keep being rejected for lack of a source:** 10 of 73 flagged. These
-  agents alternate between answering and a reworded lookup. No call repeats often
-  enough for `loop`, and there are too few lookups for `thrash`.
+- **It loses its history and asks the same thing again:** 42 of 47 flagged, all by
+  `loop` (55 of 79 in the first world).
+- **Its answers keep being rejected for lack of a source:** 41 of 62 flagged, against
+  11 without `stall`. It was 32 of 38 on Llama and 9 of 24 on Qwen, whose runs often
+  ended before a third fruitless round.
+- **The same, and every lookup fails with a different error:** 13 of 48 flagged, none
+  by `stall`. An error with a new trace id looks like news to it.
 
-`thrash` fired on 5 runs, each of which `loop` also flagged. These runs say nothing
-about `budget`. See the
+`stall` flagged none of the 130 healthy runs in the second world. `loop` flagged 4,
+all in chats where a user asked several questions about one part.
+
+`thrash` fired on 5 of all 768 runs, each of which `loop` also flagged. These runs
+say nothing about `budget`. See the
 [benchmark guide](../benchmark/README.md#real-models-held-out) for the reports.
 
 A third-party tool can be scored against the same corpus by implementing the
