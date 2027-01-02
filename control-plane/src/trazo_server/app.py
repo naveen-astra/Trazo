@@ -35,6 +35,7 @@ from trazo_server.config import Settings
 from trazo_server.detectors.base import Detector
 from trazo_server.detectors.budget import BudgetDetector
 from trazo_server.detectors.loop import LoopDetector
+from trazo_server.detectors.stall import StallDetector
 from trazo_server.detectors.thrash import ThrashDetector
 from trazo_server.drift import build_drift_detector
 from trazo_server.logging import configure_logging
@@ -104,6 +105,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 LoopDetector(),
                 BudgetDetector(),
                 ThrashDetector(),
+                StallDetector(),
             ]
             drift_detector = build_drift_detector(settings)
             detector_worker = DetectorWorker(
