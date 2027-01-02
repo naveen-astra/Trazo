@@ -406,7 +406,7 @@ def main(argv: list[str] | None = None) -> int:
     drift_size = sum(1 for r in results if r.entry.label == "drift")
     clean_size = sum(1 for r in results if r.entry.label == "clean")
     overall_metrics = [
-        compute_overall_metrics("trazo (loop+budget+thrash)", results),
+        compute_overall_metrics("trazo (rule detectors)", results),
         compute_overall_metrics("random_flagger (baseline)", baseline_results),
     ]
 
