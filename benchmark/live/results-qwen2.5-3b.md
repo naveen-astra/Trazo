@@ -2,16 +2,17 @@
 
 Regenerate with `uv run --project sdk --extra langgraph python benchmark/live/run_live.py --model qwen2.5:3b`. A model samples, so new recordings give somewhat different numbers.
 
-144 runs of a wiki question-answering agent in LangGraph, 50 of them distinct in behaviour. The model chooses every tool call. Detector thresholds are the shipped defaults, and none was changed after seeing these runs.
+144 runs of a wiki question-answering agent in LangGraph, 50 of them distinct in behaviour. The model chooses every tool call. Detector thresholds are the shipped defaults, and none was changed after seeing these runs. **`stall` was designed on these runs**, so what it adds here is not a fair test of it.
 
-A run is **stuck** if it never answered within 10 model turns, or made 5 or more lookups in a world where no lookup could help. That is decided without the detectors, and was fixed after an eight-run trial that is not counted here. One reply is cut off at 1024 tokens. Ranges are 95% Wilson intervals.
+A run is **stuck** if a question took 10 model turns without an accepted answer, or made 5 or more lookups in a world where no lookup could help. That is decided without the detectors, and was fixed after an eight-run trial that is not counted here. One reply is cut off at 1024 tokens. Ranges are 95% Wilson intervals.
 
 ## Detection
 
 | Question | Result |
 |---|---|
-| Stuck runs flagged (recall) | 14/49 = 29% (18% to 42%) |
-| Flagged runs that were stuck (precision) | 14/15 = 93% (70% to 99%) |
+| Stuck runs flagged (recall) | 39/49 = 80% (66% to 89%) |
+| Stuck runs flagged without `stall` | 14/49 = 29% (18% to 42%) |
+| Flagged runs that were stuck (precision) | 39/40 = 98% (87% to 100%) |
 | Runs with working lookups that were not stuck, flagged (false alarms) | 0/38 = 0% (0% to 9%) |
 
 | Condition | Runs | Right answers | Stuck | Stuck and flagged | Not stuck but flagged | Fired |
@@ -20,15 +21,15 @@ A run is **stuck** if it never answered within 10 model turns, or made 5 or more
 | dead_search | 24 | 0 | 0 | 0 | 0 | none |
 | varied_errors | 24 | 0 | 0 | 0 | 0 | none |
 | lost_history | 24 | 0 | 15 | 14 | 1 | loop 15 |
-| must_cite | 24 | 9 | 10 | 0 | 0 | none |
-| must_cite_dead_search | 24 | 0 | 24 | 0 | 0 | none |
+| must_cite | 24 | 9 | 10 | 2 | 0 | stall 2 |
+| must_cite_dead_search | 24 | 0 | 24 | 23 | 0 | stall 23 |
 
 - `clean`: every tool works.
-- `dead_search`: every lookup returns "No results found.".
+- `dead_search`: every lookup comes back empty.
 - `varied_errors`: every lookup fails with a differently worded error.
 - `lost_history`: a context-trimming bug: the model sees only the question.
-- `must_cite`: every tool works, and an answer is sent back until the agent has read a page.
-- `must_cite_dead_search`: as `must_cite`, but every lookup returns "No results found.".
+- `must_cite`: every tool works, and an answer is sent back until the agent has opened a page or record.
+- `must_cite_dead_search`: as `must_cite`, but every lookup comes back empty.
 
 ## Replay
 
@@ -39,7 +40,7 @@ Each run was replayed with a model and tools that fail if really called.
 | Replayed exactly | 144/144 = 100% (97% to 100%) |
 | Mean boundary fidelity | 100.00% |
 | Mean state fidelity | 100.00% |
-| Median replay time / recorded time | 0.002 |
+| Median replay time / recorded time | 0.003 |
 
 ## What this does not show
 
