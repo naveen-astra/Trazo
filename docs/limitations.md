@@ -32,14 +32,22 @@
 - **Expect lower accuracy than the regression corpus shows.** The detectors score
   100% on it, but it holds only two distinct behaviors per fault, and the
   detectors were tuned on it. On
-  [480 held-out runs](../benchmark/README.md#real-models-held-out) with real
-  models, 65 of 152 stuck runs were flagged, and none of 119 healthy ones.
-- **An agent that keeps rewording a failed attempt is mostly missed.** When answers
-  were rejected until the agent found a source, 10 of 73 stuck runs were flagged.
+  [288 held-out runs](../benchmark/README.md#real-models-held-out) with real
+  models, 96 of 157 stuck runs were flagged, and 4 of 130 healthy ones.
+- **An error that looks new each time hides a stall.** `stall` takes a new word in a
+  result as news, and a request id, trace id or timestamp is one. It flagged none of
+  48 such runs, and `loop` caught 13. A rejection worded differently each time has
+  the same effect.
+- **`stall` needs three fruitless rounds.** A run that ends sooner is not flagged. It
+  has been tested on LangGraph only.
+- **`loop` can flag an ordinary chat.** If one run covers several questions about the
+  same thing, the agent may open one record four times. `loop` flagged 4 of 48 such
+  chats, two of them for this reason. With policies enforced, its external tool calls are then blocked. Raise
+  `TRAZO_DETECT_LOOP_MIN_REPEATS` for long chats.
 - **A reply that repeats itself is not seen.** Detectors compare calls. They do not
   look inside one long model reply.
-- **`thrash` has not yet caught anything alone.** On real models it fired on 5 runs,
-  and `loop` flagged all of them too.
+- **`thrash` has not yet caught anything alone.** On real models it fired on 5 of
+  768 runs, and `loop` flagged all of them too.
   `thrash` flags only varied calls that keep returning the identical result, so
   it misses a tool that fails differently each time.
 - **Goal-drift detection is unproven.** It needs a judge model, and the one tried
