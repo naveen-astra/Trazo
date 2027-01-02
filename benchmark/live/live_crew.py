@@ -23,7 +23,8 @@ from crewai.llms.base_llm import BaseLLM, LLMCallType, llm_call_context
 from crewai.tools import BaseTool as CrewTool
 from crewai.tools.base_tool import Tool
 from langchain_core.tools import BaseTool
-from live_agent import MAX_TURNS, SYSTEM, ask_ollama
+from live_agent import MAX_TURNS, ask_ollama
+from live_wiki import WIKI
 from pydantic import PrivateAttr
 
 from trazo.integrations.crewai import instrument
@@ -130,7 +131,7 @@ def run_crew(
     agent = Agent(
         role="Company wiki assistant",
         goal="Answer the question from the wiki",
-        backstory=SYSTEM,
+        backstory=WIKI.system,
         llm=llm,
         tools=crew_tools,
         max_iter=MAX_TURNS,
