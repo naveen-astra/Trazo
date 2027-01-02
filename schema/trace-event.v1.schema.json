@@ -3,7 +3,7 @@
   "$id": "https://trazo.dev/schema/trace-event.v1.schema.json",
   "title": "Trazo Trace Event v1",
   "description": "Canonical envelope for every Trazo trace event. Implements EVENTS.md exactly. Additive-only within v1 (TRZ-P1-09 freeze); renames/removals require v2 + an ADR.",
-  "x-trazo-schema-version": "1.0",
+  "x-trazo-schema-version": "1.1",
   "type": "object",
   "required": ["schema", "event_id", "run_id", "project", "seq", "ts", "kind", "payload"],
   "additionalProperties": false,
@@ -267,7 +267,7 @@
       "required": ["detector", "severity", "evidence_event_ids", "details", "window"],
       "additionalProperties": false,
       "properties": {
-        "detector": { "type": "string", "enum": ["loop", "budget", "thrash", "drift"] },
+        "detector": { "type": "string", "enum": ["loop", "budget", "thrash", "stall", "drift"] },
         "severity": { "type": "string", "enum": ["info", "warn", "critical"] },
         "evidence_event_ids": { "type": "array", "items": { "type": "string", "pattern": "^evt_" } },
         "details": { "type": "object" },

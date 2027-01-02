@@ -2,6 +2,7 @@ const NAMED_DETECTORS: Record<string, string> = {
   loop: "Agent loop detected",
   budget: "Budget limit exceeded",
   thrash: "Tool thrashing detected",
+  stall: "No progress detected",
   drift: "Goal drift detected",
 };
 

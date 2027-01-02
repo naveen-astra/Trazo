@@ -13,7 +13,7 @@ import { severityTone } from "../lib/runStatus";
 
 // The known detector set (the detection.raised schema's enum). Drift only appears when the optional
 // judge model is switched on.
-const DETECTOR_OPTIONS = ["loop", "budget", "thrash", "drift"];
+const DETECTOR_OPTIONS = ["loop", "budget", "thrash", "stall", "drift"];
 const SEVERITY_OPTIONS = [
   { value: "", label: "All" },
   { value: "critical", label: "Critical" },
@@ -73,7 +73,7 @@ export default function IncidentsPage() {
             <div className="empty-state">
               {filtered
                 ? "No incidents match these filters."
-                : "No incidents. Every event is checked for loops, overspending and thrashing as it arrives."}
+                : "No incidents. Every event is checked for loops, overspending, thrashing and stalls as it arrives."}
             </div>
           ) : (
             <div className="table-scroll">

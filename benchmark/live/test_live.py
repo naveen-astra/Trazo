@@ -15,7 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import live_agent
 import run_live
-from live_wiki import PAGES, TASKS, is_right, read, search
+from live_parts import PARTS
+from live_wiki import PAGES, TASKS, WIKI, read, search
+from live_world import World, is_right
 
 from trazo import replay
 
@@ -54,10 +56,15 @@ def says(monkeypatch: pytest.MonkeyPatch) -> Callable[[Callable[[int], Any]], No
 
 
 def _run(
-    condition: str, task: int = 0, framework: str = "langgraph"
+    condition: str,
+    task: int = 0,
+    framework: str = "langgraph",
+    world: World = WIKI,
 ) -> run_live.LiveResult:
     model = {"model": "m", "base_url": "http://unused.invalid"}
-    return run_live.score_run(run_live.record_run(model, task, condition, framework))
+    return run_live.score_run(
+        run_live.record_run(model, task, condition, framework, world)
+    )
 
 
 FRAMEWORKS = pytest.mark.parametrize("framework", list(run_live.FRAMEWORKS))
@@ -123,6 +130,36 @@ def test_must_cite__with_dead_lookups_never_ends_in_an_answer(says: Any) -> None
     assert result.stuck and not result.answered and not result.right
 
 
+def test_must_cite__rewording_a_lookup_that_finds_nothing_is_a_stall(says: Any) -> None:
+    def reply(turn: int) -> Any:
+        if turn % 2:
+            return "It costs 84 euros."
+        return ("part_record", {"code": f"BRAKE-{turn}"})
+
+    says(reply)
+    dead = _run("must_cite_dead_search", world=PARTS)
+    assert dead.stuck and dead.detectors == ("stall",)
+    says(reply)
+    # Each error has a trace id of its own, which hides the stall.
+    varied = _run("must_cite_varied_errors", world=PARTS)
+    assert varied.stuck and varied.detectors == ()
+    assert dead.divergences == varied.divergences == 0
+
+
+def test_follow_ups__are_not_a_stall_though_each_answer_reads_one_record(
+    says: Any,
+) -> None:
+    def reply(turn: int) -> Any:
+        return "84 euros." if turn % 2 else ("part_record", {"code": "BR-210"})
+
+    says(reply)
+    result = _run("follow_ups", world=PARTS)
+    assert result.answered and result.right and not result.stuck
+    assert result.lookups == 1 + len(PARTS.follow_ups)
+    assert "stall" not in result.detectors
+    assert result.divergences == 0
+
+
 def test_lost_history__shows_the_model_only_the_question(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -157,10 +194,10 @@ def test_stuck__does_not_need_a_repeat(says: Any) -> None:
 
 
 def test_tasks__can_be_answered_from_the_wiki() -> None:
-    """By a page, or by adding up what pages say."""
+    """By a page or record, or by adding up what pages say."""
     computed = {"102", "270", "15"}
-    everything = " ".join(PAGES.values())
-    for task in TASKS:
+    everything = " ".join([*WIKI.sources, *PARTS.sources])
+    for task in (*WIKI.tasks, *PARTS.tasks):
         assert is_right(task, everything) or computed & set(task.answers), task
 
 
@@ -187,7 +224,7 @@ def test_main__reuses_recordings_and_writes_a_report(says: Any, tmp_path: Path) 
     options = ["--runs-dir", str(tmp_path / "runs"), "--out", str(tmp_path / "r.md")]
     assert run_live.main(["--tasks", "1", *options]) == 0
     first = {p.name: p.read_bytes() for p in (tmp_path / "runs").iterdir()}
-    assert len(first) == len(live_agent.CONDITIONS)
+    assert len(first) == len(WIKI.conditions)
     assert run_live.main(["--tasks", "1", *options]) == 0
     assert {p.name: p.read_bytes() for p in (tmp_path / "runs").iterdir()} == first
     assert f"| Replayed exactly | {len(first)}/{len(first)}" in (

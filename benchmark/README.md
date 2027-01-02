@@ -14,7 +14,7 @@ a small adapter interface — not just Trazo's own.
   Regenerate with `benchmark/corpus/generate_failure_corpus.py`.
 - **Detection adapters** (`adapter.py`): `DetectionAdapter` Protocol
   (`detect(events) -> list[Detection]`); `TrazoDetectorAdapter` (reference,
-  wraps Trazo's own Loop/Budget/Thrash detectors) and
+  wraps Trazo's own Loop/Budget/Thrash/Stall detectors) and
   `RandomFlaggerAdapter` (the trivial baseline).
 - **Replay adapters** (`adapter.py`): `ReplayAdapter` Protocol
   (`replay(run_id, endpoint=...) -> dict`, shaped like `trazo verify
@@ -76,7 +76,7 @@ anchor the scale:
 
 | Adapter | Corpus (faulty) | Precision | Recall | FPR (clean) |
 |---|---|---|---|---|
-| Trazo (loop+budget+thrash) | 200 | 100% | 75% | 0% |
+| Trazo (rule detectors) | 200 | 100% | 75% | 0% |
 | Random flagger (5% per-event) | 200 | 71% | 82% | 67% |
 
 The random baseline's recall is higher than Trazo's — with enough boundary
@@ -91,49 +91,60 @@ than any one number alone.
 ## Real models, held out
 
 The corpus above is scripted, and the detectors were tuned on it. `live/` is the
-check against that: an agent whose every tool call a real model chose, on a wiki it
-had to search, with faults put into the world around it and never into its
-behaviour. Thresholds were left as shipped, and what counts as stuck was fixed
-before any counted run.
+check against that: an agent whose every tool call a real model chose, with faults
+put into the world around it and never into its behaviour. What counts as stuck was
+fixed before any counted run.
+
+There are two worlds. The **wiki** came first. It was held out for `loop` and
+`thrash`, and `stall` was then designed on its runs. The **parts catalogue** was made
+after `stall` was finished, to test it: another subject, other tools, JSON results,
+and other wording for failures and rejections. It adds two cases chosen to trip
+`stall` up, a chat with follow-up questions and errors that differ every time. No
+detector was changed after seeing its runs.
 
 ```bash
 ollama pull qwen2.5:3b
 uv run --project sdk --extra langgraph python benchmark/live/run_live.py
+uv run --project sdk --extra langgraph python benchmark/live/run_live.py --world parts
 uv run --project sdk --extra langgraph --extra crewai \
     python benchmark/live/run_live.py --framework crewai
 ```
 
-`--model llama3.2:3b` runs the second model. One set takes 20 to 45 minutes on a
+`--model llama3.2:3b` runs the second model. One set takes 20 to 90 minutes on a
 6 GB laptop GPU, carries on if interrupted, and writes `live/results-*.md`. The
 committed runs:
 
-| Model and framework | Replayed exactly | Stuck runs flagged | Healthy runs flagged |
-|---|---|---|---|
-| [Qwen2.5 3B, LangGraph](live/results-qwen2.5-3b.md) | 144/144 | 14/49 | 0/38 |
-| [Qwen2.5 3B, CrewAI](live/results-crewai-qwen2.5-3b.md) | 96/96 | 16/18 | 0/24 |
-| [Llama 3.2 3B, LangGraph](live/results-llama3.2-3b.md) | 144/144 | 21/62 | 0/33 |
-| [Llama 3.2 3B, CrewAI](live/results-crewai-llama3.2-3b.md) | 96/96 | 14/23 | 0/24 |
-| All (95% interval) | 480/480 (99% to 100%) | 65/152 (35% to 51%) | 0/119 (0% to 3%) |
+| World, model and framework | Replayed exactly | Stuck runs flagged | Without `stall` | Healthy runs flagged |
+|---|---|---|---|---|
+| [Parts, Qwen2.5 3B, LangGraph](live/results-parts-qwen2.5-3b.md) | 144/144 | 33/71 | 24/71 | 1/72 |
+| [Parts, Llama 3.2 3B, LangGraph](live/results-parts-llama3.2-3b.md) | 144/144 | 63/86 | 42/86 | 3/58 |
+| [Wiki, Qwen2.5 3B, LangGraph](live/results-qwen2.5-3b.md) | 144/144 | 39/49 * | 14/49 | 0/38 |
+| [Wiki, Llama 3.2 3B, LangGraph](live/results-llama3.2-3b.md) | 144/144 | 38/62 * | 21/62 | 0/33 |
+| [Wiki, Qwen2.5 3B, CrewAI](live/results-crewai-qwen2.5-3b.md) | 96/96 | 16/18 | 16/18 | 0/24 |
+| [Wiki, Llama 3.2 3B, CrewAI](live/results-crewai-llama3.2-3b.md) | 96/96 | 14/23 | 14/23 | 0/24 |
 
-A healthy run is one with working lookups that did not get stuck. Two other runs,
-with lost history, were flagged without meeting the definition of stuck, so 65 of
-67 flagged runs were stuck.
+\* Includes `stall` on the runs it was designed on, so not a fair test.
 
-The share of stuck runs flagged depends on how the agent gets stuck, so the total
-reflects this mix of faults and is not an accuracy to expect elsewhere:
+A healthy run is one with working lookups that did not get stuck. The share of stuck
+runs flagged depends on how the agent gets stuck, so a total reflects this mix of
+faults and is not an accuracy to expect elsewhere. On the parts catalogue:
 
-| How the agent gets stuck | Flagged |
-|---|---|
-| It loses its history (`lost_history`, both frameworks) | 55/79 (59% to 79%) |
-| Its answers are sent back until it has read a page (`must_cite`, LangGraph only) | 10/73 (8% to 23%) |
+| How the agent gets stuck | Flagged | Without `stall` |
+|---|---|---|
+| It loses its history (`lost_history`) | 42/47 | 42/47 |
+| Its answers are sent back until it has opened a record (`must_cite`, `must_cite_dead_search`) | 41/62 (54% to 77%) | 11/62 (10% to 29%) |
+| The same, and every lookup fails with a different error (`must_cite_varied_errors`) | 13/48 (17% to 41%) | 13/48 |
 
-In the second case the agent alternates between answering without a source and
-rewording its lookup, so calls rarely repeat and few are made. When lookups fail
-and nothing sends the answer back, both models gave up, usually after one, and never
-got stuck. `thrash` fired on 5 runs, all of them flagged by `loop` too.
+- **The gain depends on the model.** In the second row, 32 of 38 runs were flagged on
+  Llama and 9 of 24 on Qwen, where many runs had only one or two fruitless rounds
+  before they ended.
+- **The false alarms came from `loop`,** in chats with follow-up questions. In two of
+  the four, the agent opened the right record again for each question. In the other
+  two it repeated a part code that does not exist.
+- **`stall` is untested on CrewAI.** Nothing sends an answer back in those runs.
 
 ## Threats to validity
 
 The demo agents are scripted, the detector thresholds were chosen on this same
-corpus, and the real-model runs cover two small models and one kind of agent. Each
+corpus, and the real-model runs cover two small models and two similar agents. Each
 results file states its own limits.

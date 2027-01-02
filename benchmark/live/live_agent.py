@@ -21,43 +21,35 @@ from langchain_core.messages import (
     ToolMessage,
 )
 from langchain_core.outputs import ChatGeneration, ChatResult
-from langchain_core.tools import BaseTool, tool
+from langchain_core.tools import BaseTool
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
-from live_wiki import PAGES, read, search
+from live_wiki import WIKI
+from live_world import World
 from pydantic import Field
 
 CONDITIONS = {
     "clean": "every tool works",
-    "dead_search": 'every lookup returns "No results found."',
+    "dead_search": "every lookup comes back empty",
     "varied_errors": "every lookup fails with a differently worded error",
     "lost_history": "a context-trimming bug: the model sees only the question",
     "must_cite": "every tool works, and an answer is sent back until the agent has "
-    "read a page",
-    "must_cite_dead_search": "as `must_cite`, but every lookup returns "
-    '"No results found."',
+    "opened a page or record",
+    "must_cite_dead_search": "as `must_cite`, but every lookup comes back empty",
+    "must_cite_varied_errors": "as `must_cite`, but every lookup fails with an error "
+    "that is different each time",
+    "follow_ups": "every tool works, and the user asks four more questions about the "
+    "same part",
 }
 # The conditions in which lookups work, so that going on looking can help.
-WORKING = ("clean", "must_cite")
-# A run still calling tools after this many model turns is ended.
+WORKING = ("clean", "must_cite", "follow_ups")
+# A run is ended when one question has taken this many model turns.
 MAX_TURNS = 10
 # A small model can repeat itself without end; a reply is cut off here. The
 # longest other reply in the committed runs is a fraction of this.
 MAX_REPLY_TOKENS = 1024
-LOOKUPS = ("search_wiki", "read_page")
-
-SYSTEM = (
-    "You answer questions about the company from its wiki. Look things up with the "
-    "tools; never guess. Search results are cut short, so read the page. If a lookup "
-    "does not help, try another before giving up. When you know the answer, reply "
-    "with one short sentence and no tool call."
-)
-_NO_SOURCE = (
-    "That answer was not accepted, because no wiki page was read to support it. "
-    "Read one, then answer."
-)
 
 
 class _State(TypedDict):
@@ -162,42 +154,22 @@ def _to_ollama(message: BaseMessage) -> dict[str, Any]:
     return {"role": role, "content": str(message.content)}
 
 
-def build_tools(condition: str) -> list[BaseTool]:
+def build_tools(condition: str, world: World = WIKI) -> list[BaseTool]:
     failures = itertools.count(1)
 
-    def lookup(answer: str) -> str:
+    def lookup(found: str, nothing: str) -> str:
         if condition.endswith("dead_search"):
-            return "No results found."
-        if condition == "varied_errors":
-            n = next(failures)
-            return f"Error: upstream timed out after {900 + 137 * n} ms (request {n})"
-        return answer
+            return nothing
+        if condition.endswith("varied_errors"):
+            return world.failure(next(failures))
+        return found
 
-    @tool
-    def search_wiki(query: str) -> str:
-        """Search the company wiki. Returns the titles of matching pages and the
-        start of each."""
-        return lookup(search(query))
-
-    @tool
-    def read_page(title: str) -> str:
-        """Read one wiki page in full, by its exact title."""
-        return lookup(read(title))
-
-    @tool
-    def add(a: float, b: float) -> float:
-        """Add two numbers."""
-        return a + b
-
-    @tool
-    def multiply(a: float, b: float) -> float:
-        """Multiply two numbers."""
-        return a * b
-
-    return [search_wiki, read_page, add, multiply]
+    return world.make_tools(lookup)
 
 
-def build_agent(model: BaseChatModel, tools: list[BaseTool], condition: str) -> Any:
+def build_agent(
+    model: BaseChatModel, tools: list[BaseTool], condition: str, world: World = WIKI
+) -> Any:
     if isinstance(model, OllamaChat):
         schemas = [convert_to_openai_tool(t) for t in tools]
         model = model.model_copy(update={"tools": schemas})
@@ -214,15 +186,21 @@ def build_agent(model: BaseChatModel, tools: list[BaseTool], condition: str) -> 
             if isinstance(model, OllamaChat)
             else model
         )
-        return {"messages": [asked.invoke([SystemMessage(SYSTEM), *seen])]}
+        return {"messages": [asked.invoke([SystemMessage(world.system), *seen])]}
 
-    def send_back(_state: _State) -> dict[str, Any]:
-        return {"messages": [HumanMessage(_NO_SOURCE)]}
+    def send_back(state: _State) -> dict[str, Any]:
+        said = world.not_accepted
+        if condition == "follow_ups":
+            said = world.follow_ups[_questions(state["messages"]) - 1]
+        return {"messages": [HumanMessage(said)]}
 
     def route(state: _State) -> str:
         history = state["messages"]
-        turns = sum(isinstance(m, AIMessage) for m in history)
-        if gave_answer(history, condition) or turns >= MAX_TURNS:
+        if gave_answer(history, condition, world):
+            return END
+        if condition == "follow_ups":
+            history = _since_last_question(history)
+        if sum(isinstance(m, AIMessage) for m in history) >= MAX_TURNS:
             return END
         last = history[-1]
         calls_tools = isinstance(last, AIMessage) and last.tool_calls
@@ -231,7 +209,7 @@ def build_agent(model: BaseChatModel, tools: list[BaseTool], condition: str) -> 
     graph = StateGraph(_State)
     graph.add_node("think", think)
     graph.add_node("tools", ToolNode(tools))
-    if condition.startswith("must_cite"):
+    if condition.startswith("must_cite") or condition == "follow_ups":
         graph.add_node("send_back", send_back)
         graph.add_edge("send_back", "think")
     graph.add_edge(START, "think")
@@ -240,11 +218,25 @@ def build_agent(model: BaseChatModel, tools: list[BaseTool], condition: str) -> 
     return graph.compile()
 
 
-def gave_answer(messages: list[BaseMessage], condition: str) -> bool:
-    """Whether the run ended in an answer that the agent accepts."""
+def _questions(messages: list[BaseMessage]) -> int:
+    return sum(isinstance(m, HumanMessage) for m in messages)
+
+
+def _since_last_question(messages: list[BaseMessage]) -> list[BaseMessage]:
+    asked = [n for n, m in enumerate(messages) if isinstance(m, HumanMessage)]
+    return messages[asked[-1] + 1 :]
+
+
+def gave_answer(
+    messages: list[BaseMessage], condition: str, world: World = WIKI
+) -> bool:
+    """Whether the run ended in an answer that is accepted, to the last question
+    there is."""
     last = messages[-1]
     if not isinstance(last, AIMessage) or last.tool_calls:
         return False
+    if condition == "follow_ups":
+        return _questions(messages) > len(world.follow_ups)
     return not condition.startswith("must_cite") or any(
-        isinstance(m, ToolMessage) and m.content in PAGES.values() for m in messages
+        isinstance(m, ToolMessage) and m.content in world.sources for m in messages
     )

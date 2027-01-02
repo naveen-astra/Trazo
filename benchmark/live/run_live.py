@@ -5,6 +5,8 @@
     uv run --project sdk --extra langgraph python benchmark/live/run_live.py
     uv run --project sdk --extra langgraph --extra crewai \\
         python benchmark/live/run_live.py --framework crewai
+    uv run --project sdk --extra langgraph \\
+        python benchmark/live/run_live.py --world parts
 
 The scripted corpus (``benchmark/corpus``) holds a handful of distinct runs,
 and the detectors' thresholds were chosen on it. Here every tool call is the
@@ -41,7 +43,6 @@ from langchain_core.messages import HumanMessage  # noqa: E402
 from langchain_core.tools import BaseTool, StructuredTool  # noqa: E402
 from live_agent import (  # noqa: E402
     CONDITIONS,
-    LOOKUPS,
     MAX_REPLY_TOKENS,
     MAX_TURNS,
     WORKING,
@@ -50,7 +51,9 @@ from live_agent import (  # noqa: E402
     build_tools,
     gave_answer,
 )
-from live_wiki import TASKS, is_right  # noqa: E402
+from live_parts import PARTS  # noqa: E402
+from live_wiki import WIKI  # noqa: E402
+from live_world import World, is_right  # noqa: E402
 from runner import bundle_event_to_event, run_shape  # noqa: E402
 from spool_to_bundle import build_bundle_ndjson  # noqa: E402
 
@@ -61,11 +64,11 @@ from trazo.core.replay_bundle import ReplayBundle  # noqa: E402
 from trazo.core.runtime import replay_recorder_scope  # noqa: E402
 from trazo.integrations.langgraph import instrument  # noqa: E402
 
-PROJECT = "live-wiki"
+WORLDS = {"wiki": WIKI, "parts": PARTS}
 FRAMEWORKS = {"langgraph": "LangGraph", "crewai": "CrewAI"}
 # In a world where no lookup can help, this many of them is being stuck.
 _FUTILE_LOOKUPS = 5
-_RECURSION_LIMIT = 4 * MAX_TURNS
+_RECURSION_LIMIT = 200
 
 
 class _MemoryShipper:
@@ -94,6 +97,7 @@ def _run_agent(
     condition: str,
     question: str,
     tags: dict[str, Any] | None = None,
+    world: World = WIKI,
 ) -> tuple[bool, str]:
     """Runs the instrumented agent: whether it answered, and its last words."""
     if framework == "crewai":
@@ -102,15 +106,15 @@ def _run_agent(
 
         llm = OllamaCrewLLM(**model)
         return True, run_crew(llm, tools, condition, question, tags)
-    agent = build_agent(OllamaChat(**model), tools, condition)
+    agent = build_agent(OllamaChat(**model), tools, condition, world)
     messages = instrument(agent, tags=tags).invoke(
         {"messages": [HumanMessage(question)]},
         config={"recursion_limit": _RECURSION_LIMIT},
     )["messages"]
-    return gave_answer(messages, condition), str(messages[-1].content)
+    return gave_answer(messages, condition, world), str(messages[-1].content)
 
 
-def _no_tools() -> list[BaseTool]:
+def _no_tools(world: World) -> list[BaseTool]:
     def refuse(**_kwargs: Any) -> str:
         raise RealCallError("a tool was called during a replay")
 
@@ -121,30 +125,38 @@ def _no_tools() -> list[BaseTool]:
             args_schema=t.args_schema,
             func=refuse,
         )
-        for t in build_tools("clean")
+        for t in build_tools("clean", world)
     ]
 
 
 def record_run(
-    model: dict[str, Any], task_index: int, condition: str, framework: str = "langgraph"
+    model: dict[str, Any],
+    task_index: int,
+    condition: str,
+    framework: str = "langgraph",
+    world: World = WIKI,
 ) -> bytes:
     """One run of the agent, as the replay bundle a control plane would serve,
     with its outcome in the manifest's tags."""
-    task = TASKS[task_index]
+    task = world.tasks[task_index]
     shipper = _MemoryShipper()
-    config = SdkConfig(project=PROJECT, endpoint="http://unused.invalid", api_key="")
+    config = SdkConfig(
+        project=world.project, endpoint="http://unused.invalid", api_key=""
+    )
     with config_scope(config), replay_recorder_scope(Recorder(shipper=shipper)):
         answered, said = _run_agent(
             framework,
             model,
-            build_tools(condition),
+            build_tools(condition, world),
             condition,
             task.question,
             tags={"condition": condition, "task": task_index},
+            world=world,
         )
-    # Out of turns, CrewAI asks once more, without tools. That is no answer.
-    turns = sum(event["kind"] == "llm.call" for event in shipper.events)
-    answered = answered and turns <= MAX_TURNS
+    if framework == "crewai":
+        # Out of turns, CrewAI asks once more, without tools. That is no answer.
+        turns = sum(event["kind"] == "llm.call" for event in shipper.events)
+        answered = turns <= MAX_TURNS
     bundle = build_bundle_ndjson(shipper.events, run_id=shipper.events[0]["run_id"])
     manifest, *events = bundle.decode("utf-8").splitlines()
     outcome = {
@@ -196,6 +208,7 @@ def score_run(data: bytes) -> LiveResult:
     fired = {d.detector for d in TrazoDetectorAdapter().detect(events)}
 
     outcome = manifest["tags"]
+    [world] = [w for w in WORLDS.values() if w.project == manifest["project_id"]]
     calls = [raw["payload"] for raw in raw_events if raw["kind"] == "llm.call"]
     framework = manifest["framework"]
 
@@ -203,9 +216,10 @@ def score_run(data: bytes) -> LiveResult:
         return _run_agent(
             framework,
             {"model": calls[0]["model"], "base_url": _NOWHERE},
-            _no_tools(),
+            _no_tools(world),
             outcome["condition"],
-            TASKS[outcome["task"]].question,
+            world.tasks[outcome["task"]].question,
+            world=world,
         )
 
     replay.entrypoint(again, framework=framework)
@@ -221,11 +235,11 @@ def score_run(data: bytes) -> LiveResult:
         answered=outcome["answered"],
         right=outcome["right"],
         lookups=sum(
-            raw["kind"] == "tool.call" and raw["payload"]["tool_name"] in LOOKUPS
+            raw["kind"] == "tool.call" and raw["payload"]["tool_name"] in world.lookups
             for raw in raw_events
         ),
         detectors=tuple(sorted(fired)),
-        shape=run_shape(PROJECT, events),
+        shape=run_shape(world.project, events),
         boundary_fidelity=report.fidelity,
         state_fidelity=report.state_fidelity,
         divergences=len(report.divergences),
@@ -248,10 +262,14 @@ def interval(hits: int, total: int) -> str:
 
 
 def render_report(
-    results: list[LiveResult], *, model: str, framework: str = "langgraph"
+    results: list[LiveResult],
+    *,
+    model: str,
+    framework: str = "langgraph",
+    world: World = WIKI,
 ) -> str:
-    def flagged(rows: list[LiveResult]) -> int:
-        return sum(bool(r.detectors) for r in rows)
+    def flagged(rows: list[LiveResult], without: str = "") -> int:
+        return sum(bool(set(r.detectors) - {without}) for r in rows)
 
     stuck = [r for r in results if r.stuck]
     fine = [r for r in results if not r.stuck]
@@ -268,6 +286,15 @@ def render_report(
     if framework == "crewai":
         extras += " --extra crewai"
         options = f"--framework crewai {options}"
+    if world is not WIKI:
+        options = f"--world parts {options}"
+    fairness = "Detector thresholds are the shipped defaults, and none was changed "
+    fairness += "after seeing these runs."
+    if world.designed_here:
+        fairness += (
+            f" **`{'`, `'.join(world.designed_here)}` was designed on these runs**, so "
+            "what it adds here is not a fair test of it."
+        )
     lines = [
         f"# Detection and replay on a real model ({model}, {name})",
         "",
@@ -275,12 +302,12 @@ def render_report(
         f"benchmark/live/run_live.py {options}`. A model samples, so new "
         "recordings give somewhat different numbers.",
         "",
-        f"{len(results)} runs of a wiki question-answering agent in {name}, "
+        f"{len(results)} runs of {world.about} in {name}, "
         f"{len({r.shape for r in results})} of them distinct in behaviour. The "
-        "model chooses every tool call. Detector thresholds are the shipped "
-        "defaults, and none was changed after seeing these runs.",
+        f"model chooses every tool call. {fairness}",
         "",
-        f"A run is **stuck** if it never answered within {MAX_TURNS} model turns, "
+        f"A run is **stuck** if a question took {MAX_TURNS} model turns without an "
+        "accepted answer, "
         f"or made {_FUTILE_LOOKUPS} or more lookups in a world where no lookup could "
         "help. That is decided without the detectors, and was fixed after an "
         "eight-run trial that is not counted here. One reply is cut off at "
@@ -291,6 +318,8 @@ def render_report(
         "| Question | Result |",
         "|---|---|",
         f"| Stuck runs flagged (recall) | {interval(flagged(stuck), len(stuck))} |",
+        "| Stuck runs flagged without `stall` | "
+        f"{interval(flagged(stuck, 'stall'), len(stuck))} |",
         "| Flagged runs that were stuck (precision) | "
         f"{interval(flagged(stuck), alarms)} |",
         "| Runs with working lookups that were not stuck, flagged (false alarms) | "
@@ -324,7 +353,9 @@ def render_report(
             f"- No run got stuck under `{condition}`: the model gave up after "
             f"{usual:g} lookup(s) (median). Recall above says nothing about it."
         )
-    never_fired = sorted({"loop", "thrash"} - {d for r in results for d in r.detectors})
+    never_fired = sorted(
+        {"loop", "stall", "thrash"} - {d for r in results for d in r.detectors}
+    )
     if never_fired:
         untested.append(
             f"- `{'`, `'.join(never_fired)}` never fired, on any run, so nothing here "
@@ -360,10 +391,12 @@ def render_report(
 
 
 def record_missing(
-    model: dict[str, Any], runs_dir: Path, *, tasks: int, framework: str
+    model: dict[str, Any], runs_dir: Path, *, tasks: int, framework: str, world: World
 ) -> None:
     runs_dir.mkdir(parents=True, exist_ok=True)
     for c, condition in enumerate(CONDITIONS):
+        if condition not in world.conditions:
+            continue
         if framework == "crewai" and condition.startswith("must_cite"):
             continue  # CrewAI decides when an answer is accepted.
         for index in range(tasks):
@@ -372,7 +405,9 @@ def record_missing(
                 continue
             started = time.perf_counter()
             seed = 1_000_000 + 100_000 * c + 1_000 * index
-            data = record_run({**model, "seed": seed}, index, condition, framework)
+            data = record_run(
+                {**model, "seed": seed}, index, condition, framework, world
+            )
             path.write_bytes(data)
             took = time.perf_counter() - started
             print(f"recorded {path.name} in {took:.1f} s", flush=True)
@@ -383,18 +418,24 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--framework", choices=FRAMEWORKS, default="langgraph")
+    parser.add_argument("--world", choices=WORLDS, default="wiki")
     parser.add_argument("--model", default="qwen2.5:3b")
     parser.add_argument("--base-url", default="http://localhost:11434")
-    parser.add_argument("--tasks", type=int, default=len(TASKS))
+    parser.add_argument("--tasks", type=int, default=24)
     parser.add_argument(
         "--score-only", action="store_true", help="score what is already recorded"
     )
     parser.add_argument("--runs-dir", type=Path)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
+    world = WORLDS[args.world]
+    if args.framework == "crewai" and world is not WIKI:
+        parser.error("the CrewAI crew is written for the wiki only")
     slug = args.model.replace(":", "-").replace("/", "-")
     if args.framework != "langgraph":
         slug = f"{args.framework}-{slug}"
+    if world is not WIKI:
+        slug = f"{args.world}-{slug}"
     runs_dir = args.runs_dir or _HERE / "_runs" / slug
     out = args.out or _HERE / f"results-{slug}.md"
 
@@ -404,11 +445,14 @@ def main(argv: list[str] | None = None) -> int:
             runs_dir,
             tasks=args.tasks,
             framework=args.framework,
+            world=world,
         )
     results = [score_run(path.read_bytes()) for path in sorted(runs_dir.glob("*"))]
     if not results:
         parser.error(f"nothing recorded in {runs_dir}")
-    report = render_report(results, model=args.model, framework=args.framework)
+    report = render_report(
+        results, model=args.model, framework=args.framework, world=world
+    )
     out.write_text(report, encoding="utf-8")
     print(report)
     return 0

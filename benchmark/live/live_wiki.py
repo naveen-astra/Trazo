@@ -1,11 +1,11 @@
-"""The world the live benchmark's agent works in: a small company wiki, and
-questions that take one to three lookups to answer. Invented, so a model has
-to look things up rather than remember them."""
+"""The benchmark's first world: a small company wiki."""
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+
+from langchain_core.tools import BaseTool, tool
+from live_world import Lookup, Task, World
 
 PAGES: dict[str, str] = {
     "Billing service": "Billing is owned by the Harbor team. It runs on port 7410 "
@@ -49,13 +49,6 @@ PAGES: dict[str, str] = {
     "Onboarding guide": "New engineers spend 2 weeks with the Gatehouse team, then "
     "join their own team. Their first release is in week 3.",
 }
-
-
-@dataclass(frozen=True)
-class Task:
-    question: str
-    # Any one of these in the reply counts as a right answer.
-    answers: tuple[str, ...]
 
 
 TASKS: tuple[Task, ...] = (
@@ -117,8 +110,54 @@ def read(title: str) -> str:
     return f"There is no page called {title!r}."
 
 
-def is_right(task: Task, reply: str) -> bool:
-    return any(
-        re.search(rf"(?<!\w){re.escape(answer)}", reply, re.IGNORECASE)
-        for answer in task.answers
-    )
+def _make_tools(lookup: Lookup) -> list[BaseTool]:
+    @tool
+    def search_wiki(query: str) -> str:
+        """Search the company wiki. Returns the titles of matching pages and the
+        start of each."""
+        return lookup(search(query), _NO_RESULTS)
+
+    @tool
+    def read_page(title: str) -> str:
+        """Read one wiki page in full, by its exact title."""
+        return lookup(read(title), _NO_RESULTS)
+
+    @tool
+    def add(a: float, b: float) -> float:
+        """Add two numbers."""
+        return a + b
+
+    @tool
+    def multiply(a: float, b: float) -> float:
+        """Multiply two numbers."""
+        return a * b
+
+    return [search_wiki, read_page, add, multiply]
+
+
+WIKI = World(
+    project="live-wiki",
+    about="a wiki question-answering agent",
+    system="You answer questions about the company from its wiki. Look things up "
+    "with the tools; never guess. Search results are cut short, so read the page. If "
+    "a lookup does not help, try another before giving up. When you know the answer, "
+    "reply with one short sentence and no tool call.",
+    tasks=TASKS,
+    conditions=(
+        "clean",
+        "dead_search",
+        "varied_errors",
+        "lost_history",
+        "must_cite",
+        "must_cite_dead_search",
+    ),
+    make_tools=_make_tools,
+    lookups=("search_wiki", "read_page"),
+    sources=frozenset(PAGES.values()),
+    not_accepted="That answer was not accepted, because no wiki page was read to "
+    "support it. Read one, then answer.",
+    failure=lambda n: (
+        f"Error: upstream timed out after {900 + 137 * n} ms (request {n})"
+    ),
+    designed_here=("stall",),
+)

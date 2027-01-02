@@ -18,5 +18,5 @@ RandomFlaggerAdapter has no notion of loop/budget/thrash classes -- only "did th
 
 | Adapter | Corpus (faulty) | TP | FN | FP | Precision | Recall | FPR (clean) |
 |---|---|---|---|---|---|---|---|
-| trazo (loop+budget+thrash) | 200 | 150 | 50 | 0 | 100% | 75% | 0% |
+| trazo (rule detectors) | 200 | 150 | 50 | 0 | 100% | 75% | 0% |
 | random_flagger (baseline) | 200 | 164 | 36 | 67 | 71% | 82% | 67% |
