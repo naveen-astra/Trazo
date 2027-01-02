@@ -46,6 +46,7 @@ from trazo_server.detectors.base import (  # noqa: E402
 )
 from trazo_server.detectors.budget import BudgetDetector  # noqa: E402
 from trazo_server.detectors.loop import LoopDetector  # noqa: E402
+from trazo_server.detectors.stall import StallDetector  # noqa: E402
 from trazo_server.detectors.thrash import ThrashDetector  # noqa: E402
 from trazo_server.drift import DriftDetector  # noqa: E402
 from trazo_server.events import Event  # noqa: E402
@@ -60,7 +61,7 @@ class DetectionAdapter(Protocol):
 
 class TrazoDetectorAdapter:
     """Reference ``DetectionAdapter``: Trazo's own online detectors
-    (Loop/Budget/Thrash by default), run through the identical
+    (Loop/Budget/Thrash/Stall by default), run through the identical
     ``RunWindow``-driven dispatch ``DetectorWorker._handle_event`` uses
     online -- this is where TrazoBench's own (non-baseline) numbers come
     from, not a separate offline-only reimplementation."""
@@ -75,7 +76,12 @@ class TrazoDetectorAdapter:
         self._detectors = (
             detectors
             if detectors is not None
-            else [LoopDetector(), BudgetDetector(), ThrashDetector()]
+            else [
+                LoopDetector(),
+                BudgetDetector(),
+                ThrashDetector(),
+                StallDetector(),
+            ]
         )
         self._run_id = run_id
         # Opt-in: asks a model, so it is scored apart from the rule
