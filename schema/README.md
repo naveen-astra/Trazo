@@ -1,8 +1,8 @@
 # schema/
 
 The canonical, machine-readable event schema — the root of the monorepo's
-dependency graph. **Frozen as v1.0** (git
-tag `schema-v1.0`). Within v1, only additive changes are allowed (new
+dependency graph. **Frozen as v1** (git
+tag `schema-v1.0`); the current revision is 1.1. Within v1, only additive changes are allowed (new
 optional fields, new event kinds); any change to this schema, additive or
 not, must bump `x-trazo-schema-version` — enforced by CI
 (`scripts/check_schema_version_bump.py`, wired into `.github/workflows/ci.yml`).
@@ -36,3 +36,8 @@ Rules (binding — this is v1, frozen):
   removals, semantic changes → v2.
 - Any change here requires a version note in
   this file and a bump to `x-trazo-schema-version`.
+
+Revisions:
+
+- **1.1**: `detection.raised` accepts the detector `stall`.
+- **1.0**: the frozen contract.

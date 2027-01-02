@@ -27,7 +27,7 @@ MemoryStore = Literal["vector", "kv", "framework"]
 MessageType = Literal["handoff", "delegation", "result", "other"]
 PolicyDecisionValue = Literal["allow", "deny", "escalate"]
 PolicyMode = Literal["observe", "enforce"]
-DetectorName = Literal["loop", "budget", "thrash", "drift"]
+DetectorName = Literal["loop", "budget", "thrash", "stall", "drift"]
 Severity = Literal["info", "warn", "critical"]
 DiagnosticLevel = Literal["debug", "info", "warn", "error"]
 
